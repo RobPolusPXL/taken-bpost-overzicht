@@ -143,13 +143,13 @@ import * as be from './backend.js';
   // ---------- opslag ----------
   function packStops(stops) {
     return stops.map(function (s) {
-      return { id: s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return [k, s.c[k]]; }) };
+      return { id: s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return { code: k, n: s.c[k] }; }) };
     });
   }
   function unpackStops(arr) {
     return (arr || []).map(function (s) {
       var c = {};
-      if (Array.isArray(s.c)) s.c.forEach(function (x) { c[x[0]] = x[1]; });
+      if (Array.isArray(s.c)) s.c.forEach(function (x) { if (Array.isArray(x)) c[x[0]] = x[1]; else if (x && x.code) c[x.code] = x.n || 1; });
       else c['?'] = s.n || 1;
       return { id: s.id == null ? null : s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, c: c };
     });
@@ -158,7 +158,7 @@ import * as be from './backend.js';
     if (!online) return;
     var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops) };
     saving = saving.then(function () { return be.saveDay(body); })
-      .catch(function () { msg('Opslaan is niet gelukt; wijzigingen staan alleen in dit venster.', true); });
+      .catch(function (e) { console.error(e); msg('Opslaan is niet gelukt (' + ((e && (e.code || e.message)) || e) + ').', true); });
   }
   function persistKinds() {
     if (!online) return;
