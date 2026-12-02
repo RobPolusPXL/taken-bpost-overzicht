@@ -11,7 +11,7 @@ Wat de app toont:
 ## Stack
 - Firebase Auth (Google) om in te loggen
 - Firestore voor de opslag: `users/{uid}/dagen/{datum}` en `users/{uid}/instellingen/main`
-- Firebase AI Logic (Gemini Developer API, gratis laag) leest de foto uit; daarna volgt een controlescherm. App Check (reCAPTCHA v3) is vereist.
+- Firebase AI Logic (Gemini Developer API, gratis laag) leest de foto uit; daarna volgt een controlescherm. App Check (reCAPTCHA Enterprise) is vereist.
 
 ## Bestanden
 - `index.html`: de UI en de app-logica
