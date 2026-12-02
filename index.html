@@ -126,6 +126,7 @@ import * as be from './backend.js';
   var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
   var kinds = {};             // productcode -> 'p' | 'a' (eigen keuze)
   var cur = null, q = '', edit = false;
+  var order = 'route'; try { order = localStorage.getItem('order') || 'route'; } catch (e) {}
   var view = 'dag', rankPeriod = 'week', rankKind = 'all';
   var online = false, saving = Promise.resolve();
 
@@ -431,6 +432,13 @@ import * as be from './backend.js';
     var bw = h('button', 'link', 'Dag wissen'); bw.style.color = 'var(--mute)';
     bw.onclick = function () { if (bw.dataset.sure) removeDay(day.date); else { bw.dataset.sure = 1; bw.textContent = 'Zeker? Tik nogmaals'; } };
     tools.appendChild(bed); tools.appendChild(bw); card.appendChild(tools);
+    var srt = h('div', 'opts'); srt.style.margin = '0 0 10px';
+    [['route', 'Route'], ['az', 'A–Z']].forEach(function (o) {
+      var b = h('button', '', o[1]); if (order === o[0]) b.setAttribute('aria-current', 'true');
+      b.onclick = function () { order = o[0]; try { localStorage.setItem('order', order); } catch (e) {} render(); };
+      srt.appendChild(b);
+    });
+    card.appendChild(srt);
     var inp = h('input'); inp.type = 'search'; inp.placeholder = 'Zoek straat'; inp.value = q;
     var list = h('div');
     inp.oninput = function () { q = inp.value; renderList(day, list); };
@@ -468,9 +476,14 @@ import * as be from './backend.js';
     var needle = q.trim().toLowerCase(), groups = [];
     stops.forEach(function (s) {
       if (needle && s.street.toLowerCase().indexOf(needle) === -1) return;
-      var g = groups[groups.length - 1];
+      var g = order === 'az' ? groups.filter(function (x) { return x.street === s.street; })[0] : groups[groups.length - 1];
       if (g && g.street === s.street) g.items.push(s); else groups.push({ street: s.street, gem: s.gem, items: [s] });
     });
+    if (order === 'az') {
+      var cmp = function (a, b) { return String(a).localeCompare(String(b), 'nl', { numeric: true, sensitivity: 'base' }); };
+      groups.sort(function (a, b) { return cmp(a.street, b.street); });
+      groups.forEach(function (g) { g.items.sort(function (a, b) { return cmp(a.nr, b.nr); }); });
+    }
     if (!groups.length) { host.appendChild(h('p', 'empty', 'Niets gevonden.')); return; }
     groups.forEach(function (g) {
       var box = h('div', 'street'), hh = h('h2', '', g.street); if (g.gem) hh.appendChild(h('span', '', g.gem));
