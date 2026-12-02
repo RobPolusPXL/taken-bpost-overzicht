@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pakketadressen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#c4161c">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pakketten">
 <style>
   :root { --bg:#f3f4f6; --card:#ffffff; --fg:#191919; --mute:#666666; --line:#e6e7ea; --acc:#c4161c; --blue:#257de0; --blue-soft:#e8f1fc; --warn:#fbb315; --good:#0aac23; --r:14px; }
   * { box-sizing:border-box; }
@@ -647,6 +653,9 @@ import * as be from './backend.js';
   }
   boot();
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW', e); }); });
 </script>
 </body>
 </html>
