@@ -76,7 +76,7 @@
     <button class="link" id="pick" style="font-size:14px">Bestand kiezen</button>
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
-  <input type="file" id="fPick" accept="image/*" class="hidden">
+  <input type="file" id="fPick" accept="image/*" multiple class="hidden">
 
   <div class="tabs" id="tabs"></div>
   <div id="view"></div>
@@ -197,31 +197,51 @@ import * as be from './backend.js';
     'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
   ].join('\n');
 
-  async function handleFile(file) {
-    if (!file) return;
+  // één foto = één pagina; meerdere pagina's komen samen in hetzelfde controlescherm
+  async function readOne(file) {
+    var blob = await shrink(file);
+    var text = await be.readPhoto(PROMPT, blob);
+    var m = String(text || '').match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('Geen leesbaar antwoord.');
+    var res = JSON.parse(m[0]);
+    var rows = (res.rows || []).filter(function (r) { return r && r.street; }).map(function (r) {
+      return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
+    });
+    return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
+  }
+
+  async function handleFiles(files) {
+    files = Array.prototype.slice.call(files || []);
+    if (!files.length) return;
     if (!online) { msg('Log eerst in.', true); return; }
-    setBusy(true); msg('Foto lezen…');
-    try {
-      var blob = await shrink(file);
-      var text = await be.readPhoto(PROMPT, blob);
-      var m = String(text || '').match(/\{[\s\S]*\}/);
-      if (!m) throw new Error('Geen leesbaar antwoord.');
-      var res = JSON.parse(m[0]);
-      var rows = (res.rows || []).filter(function (r) { return r && r.street; }).map(function (r) {
-        return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
-      });
-      if (!rows.length) throw new Error('Geen rijen gevonden op de foto.');
-      review = { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
-      msg(''); view = 'check'; render();
-    } catch (e) {
-      msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
-    } finally { setBusy(false); }
+    setBusy(true);
+    var r = review || { date: null, declared: null, rows: [], pages: 0 };
+    var failed = 0;
+    for (var i = 0; i < files.length; i++) {
+      msg('Pagina ' + (r.pages + 1) + ' lezen' + (files.length > 1 ? ' (' + (i + 1) + ' van ' + files.length + ')' : '') + '…');
+      try {
+        var p = await readOne(files[i]);
+        if (!p.rows.length) { failed++; continue; }
+        var page = r.pages++;
+        p.rows.forEach(function (x) { x.page = page; r.rows.push(x); });
+        if (!r.date && p.date) r.date = p.date;
+        if (r.declared == null && p.declared != null) r.declared = p.declared;
+      } catch (e) {
+        failed++; console.error(e);
+        if (files.length === 1) msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
+      }
+    }
+    setBusy(false);
+    if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s." : '.'), true); return; }
+    review = r; view = 'check'; render();
+    msg(failed ? failed + ' foto(\'s) niet gelezen.' : '', !!failed);
   }
 
   function renderCheck(v) {
     var r = review;
     var top = h('p', 'sum');
-    top.appendChild(h('b', '', r.rows.length + ' rijen gelezen'));
+    top.appendChild(h('b', '', r.rows.length + ' rijen gelezen' + (r.pages > 1 ? ' uit ' + r.pages + ' pagina’s' : '')));
+    if (r.declared) top.appendChild(document.createTextNode(' (lijst: ' + r.declared + ')'));
     top.appendChild(document.createTextNode(' · controleer en verbeter waar nodig. Rood = ontbreekt.'));
     v.appendChild(top);
     var dl = h('label', 'chk-date', 'Datum ');
@@ -251,14 +271,23 @@ import * as be from './backend.js';
       var rows = r.rows.filter(function (x) { return x.street && x.street.trim() && x.nr && String(x.nr).trim(); });
       if (!rows.length) { msg('Geen volledige rijen om op te slaan.', true); return; }
       try {
-        var out = addRows({ date: r.date, declared_items: r.declared, rows: rows.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?' }; }) });
+        var out = [], date = r.date || cur || todayISO();
+        for (var pg = 0; pg < r.pages; pg++) {
+          var pr = rows.filter(function (x) { return x.page === pg; });
+          if (!pr.length) continue;
+          out.push(addRows({ date: date, declared_items: r.declared, rows: pr.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?' }; }) }));
+        }
+        var dup = out.filter(function (t) { return /stond er al in/.test(t); }).length;
         var skipped = r.rows.length - rows.length;
-        review = null; msg(out + (skipped ? ' ' + skipped + ' onvolledige rij(en) weggelaten.' : ''));
+        review = null;
+        msg(rows.length + ' rijen opgeslagen.' + (dup ? ' ' + dup + ' pagina(’s) stonden er al in.' : '') + (skipped ? ' ' + skipped + ' onvolledige rij(en) weggelaten.' : ''));
       } catch (e) { msg(e.message, true); }
     };
+    var more = h('button', 'link', 'Nog een pagina');
+    more.onclick = function () { $('fCam').value = ''; $('fCam').click(); };
     var cancel = h('button', 'link', 'Annuleren');
     cancel.onclick = function () { review = null; view = 'dag'; msg(''); render(); };
-    bar.appendChild(ok); bar.appendChild(cancel); v.appendChild(bar);
+    bar.appendChild(ok); bar.appendChild(more); bar.appendChild(cancel); v.appendChild(bar);
   }
 
   function addRows(res) {
@@ -441,8 +470,8 @@ import * as be from './backend.js';
   // ---------- start ----------
   $('snap').onclick = function () { $('fCam').value = ''; $('fCam').click(); };
   $('pick').onclick = function () { $('fPick').value = ''; $('fPick').click(); };
-  $('fCam').onchange = function (e) { handleFile(e.target.files[0]); };
-  $('fPick').onchange = function (e) { handleFile(e.target.files[0]); };
+  $('fCam').onchange = function (e) { handleFiles(e.target.files); };
+  $('fPick').onchange = function (e) { handleFiles(e.target.files); };
   render();
 
   function account(u) {
