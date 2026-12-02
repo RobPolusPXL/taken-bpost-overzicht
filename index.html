@@ -82,12 +82,11 @@
   <div id="view"></div>
   </div>
 
-  <p class="foot">De foto wordt enkel op dit toestel gelezen en nergens naartoe gestuurd. Alleen straat, huisnummer, gemeente en producttype worden bewaard.</p>
+  <p class="foot">De foto wordt door Gemini (Google) uitgelezen en niet bewaard. Alleen straat, huisnummer, gemeente en producttype worden opgeslagen.</p>
 </main>
 
 <script type="module">
 import * as be from './backend.js';
-import { readRoutelijst } from './ocr.js';
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
@@ -179,19 +178,43 @@ import { readRoutelijst } from './ocr.js';
   // ---------- foto -> adressen (lokaal) ----------
   var review = null; // {date, declared, rows:[{id,street,nr,gemeente,product}]}
 
+  // foto verkleinen (grote gsm-foto's) tot max 2200 px, als JPEG
+  async function shrink(file) {
+    var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    var sc = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    var c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
+    return new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('Foto verwerken mislukt.')); }, 'image/jpeg', 0.88); });
+  }
+
+  var PROMPT = [
+    'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de tekst uit de kolom Product, bv. "P2", "P3" of "IZ Sign").',
+    'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
+    'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
+    'Antwoord enkel met JSON in exact dit formaat:',
+    '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2"}]}',
+    'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
+  ].join('\n');
+
   async function handleFile(file) {
     if (!file) return;
     if (!online) { msg('Log eerst in.', true); return; }
     setBusy(true); msg('Foto lezen…');
     try {
-      var known = {};
-      Object.keys(days).forEach(function (d) { days[d].stops.forEach(function (st) { known[st.street.toUpperCase()] = 1; }); });
-      var res = await readRoutelijst(file, Object.keys(known), function (t) { msg(t); });
-      if (!res.rows.length) throw new Error('Geen rijen herkend. Neem de foto recht van boven, met de hele tabel in beeld.');
-      review = { date: res.date, declared: res.declared, rows: res.rows };
+      var blob = await shrink(file);
+      var text = await be.readPhoto(PROMPT, blob);
+      var m = String(text || '').match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('Geen leesbaar antwoord.');
+      var res = JSON.parse(m[0]);
+      var rows = (res.rows || []).filter(function (r) { return r && r.street; }).map(function (r) {
+        return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
+      });
+      if (!rows.length) throw new Error('Geen rijen gevonden op de foto.');
+      review = { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
       msg(''); view = 'check'; render();
     } catch (e) {
-      msg((e && e.message) ? e.message : 'Uitlezen is niet gelukt.', true);
+      msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
     } finally { setBusy(false); }
   }
 

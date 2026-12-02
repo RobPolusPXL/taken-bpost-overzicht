@@ -9,3 +9,8 @@ export const firebaseConfig = {
   appId: "1:924271540212:web:2ff2d8d8d31462d3c02ba1"
 };
 
+// reCAPTCHA Enterprise site key voor App Check (Firebase dwingt App Check af voor Gemini).
+export const recaptchaSiteKey = "";
+
+// Gemini-model om de routelijst uit te lezen.
+export const geminiModel = "gemini-3.5-flash-lite";

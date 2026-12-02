@@ -11,11 +11,10 @@ Wat de app toont:
 ## Stack
 - Firebase Auth (Google) om in te loggen
 - Firestore voor de opslag: `users/{uid}/dagen/{datum}` en `users/{uid}/instellingen/main`
-- Foto uitlezen gebeurt **lokaal in de browser** (`ocr.js`): tabelraster zoeken, perspectief rechtzetten, en enkel de cellen ID/Straat, Nr. en Product lezen met Tesseract.js. De kolommen met naam en barcode worden niet gelezen en de foto verlaat het toestel niet. Na het lezen volgt een controlescherm om fouten te verbeteren.
+- Firebase AI Logic (Gemini Developer API, gratis laag) leest de foto uit; daarna volgt een controlescherm. App Check (reCAPTCHA Enterprise) is vereist.
 
 ## Bestanden
 - `index.html`: de UI en de app-logica
 - `backend.js`: Firebase (login, opslag)
-- `ocr.js`: lokale uitlezing van de routelijst-foto
-- `firebase-config.js`: projectconfig
+- `firebase-config.js`: projectconfig, reCAPTCHA-sleutel, modelnaam
 - `firestore.rules`: elke gebruiker leest en schrijft alleen zijn eigen data
