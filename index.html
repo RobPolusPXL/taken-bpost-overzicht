@@ -125,7 +125,8 @@ import * as be from './backend.js';
   function counts(s) {
     var o = { p: 0, s: 0, c: 0, a: 0 };
     Object.keys(s.c).forEach(function (k) { if (!isIgnored(k)) o[kindOf(k)] += s.c[k]; });
-    o.all = o.p + o.s + o.c + o.a; return o;
+    o.p += o.s + o.c;          // pakjes = alle pakjes; te tekenen en betaal zijn een deel daarvan
+    o.all = o.p + o.a; return o;
   }
   // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
   function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
@@ -374,7 +375,9 @@ import * as be from './backend.js';
     var tt = dayTotals(day), done = day.stops.filter(function (s) { return s.done; }).length;
     var sum = h('p', 'sum');
     sum.appendChild(h('b', '', day.stops.length + ' adressen'));
-    var parts = CATS.filter(function (k) { return tt[k[0]]; }).map(function (k) { return tt[k[0]] + ' ' + k[1].toLowerCase(); });
+    var sub = [tt.s ? tt.s + ' te tekenen' : '', tt.c ? tt.c + ' betaal' : ''].filter(Boolean);
+    var parts = [tt.p + ' pakjes' + (sub.length ? ' (waarvan ' + sub.join(', ') + ')' : '')];
+    if (tt.a) parts.push(tt.a + ' aangetekend');
     if (tt.u) parts.push(tt.u + ' PUGO');
     sum.appendChild(document.createTextNode(' · ' + tt.all + ' items' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + (parts.length ? ' · ' + parts.join(', ') : '') + ' · ' + done + ' klaar'));
     v.appendChild(sum);
@@ -473,7 +476,7 @@ import * as be from './backend.js';
       var row = h('div', 'rank'); row.appendChild(h('div', 'pos', String(pos)));
       var mid = h('div', 'adr', r.street + ' ' + r.nr);
       var sub = [r.gem, 'op ' + r.days + (r.days === 1 ? ' dag' : ' dagen')];
-      if (rankKind === 'all' && r.p !== r.n) sub.push(CATS.filter(function (k) { return r[k[0]]; }).map(function (k) { return r[k[0]] + ' ' + k[1].toLowerCase(); }).join(', '));
+      if (rankKind === 'all' && (r.s || r.c || r.a)) sub.push([r.p ? r.p + ' pakjes' : '', r.s ? r.s + ' te tekenen' : '', r.c ? r.c + ' betaal' : '', r.a ? r.a + ' aangetekend' : ''].filter(Boolean).join(', '));
       mid.appendChild(h('div', 'sub', sub.filter(Boolean).join(' · ')));
       row.appendChild(mid); row.appendChild(h('div', 'cnt', String(r.n)));
       v.appendChild(row);
@@ -495,7 +498,7 @@ import * as be from './backend.js';
       dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
       v.appendChild(h('h3', '', sec[1].toUpperCase()));
       var tbl = h('div', 'tbl');
-      [''].concat(['Pakje', 'Teken', 'Betaal', 'Aang.', 'PUGO', 'Tot.']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
+      [''].concat(['Pakjes', 'w.v. teken', 'w.v. betaal', 'Aang.', 'PUGO', 'Tot.']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
       Object.keys(agg).sort().reverse().slice(0, sec[2]).forEach(function (k) {
         var cls = k === nowKey ? ' cur' : '', a = agg[k];
         tbl.appendChild(h('div', cls.trim(), label(sec[0], k)));
@@ -504,7 +507,7 @@ import * as be from './backend.js';
       v.appendChild(tbl);
     });
 
-    var leg = h('p', 'sum', 'IZ… = aangetekend · COD = betaalpakje · …Sign = te tekenen · P2/P3 = pakje. Afwezig, Postpunt en Buslichting worden niet meegeteld. Koolmijnlaan 236 telt als PUGO.'); leg.style.marginTop = '24px'; v.appendChild(leg);
+    var leg = h('p', 'sum', 'Pakjes = alle P2/P3, ook met Sign (te tekenen) of COD (betaal). IZ… = aangetekend. Afwezig, Postpunt en Buslichting worden niet meegeteld. Koolmijnlaan 236 telt als PUGO.'); leg.style.marginTop = '24px'; v.appendChild(leg);
   }
 
   // ---------- start ----------
