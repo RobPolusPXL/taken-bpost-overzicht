@@ -60,29 +60,33 @@
 <body>
 <main>
   <h1>Pakketadressen</h1>
+  <div class="bar" id="acct" style="font-size:14px"></div>
+  <p class="msg" id="msg"></p>
 
+  <div id="app" class="hidden">
   <div class="bar">
     <button class="link primary" id="snap">Foto nemen</button>
     <button class="link" id="pick" style="font-size:14px">Bestand kiezen</button>
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
   <input type="file" id="fPick" accept="image/*" class="hidden">
-  <p class="msg" id="msg"></p>
 
   <div class="tabs" id="tabs"></div>
   <div id="view"></div>
+  </div>
 
   <p class="foot">Alleen straat, huisnummer, gemeente en producttype worden bewaard. Geen namen, geen barcodes, geen foto.</p>
 </main>
 
-<script>
+<script type="module">
+import * as be from './backend.js';
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
   var kinds = {};             // productcode -> 'p' | 'a' (eigen keuze)
   var cur = null, q = '', edit = false;
   var view = 'dag', rankPeriod = 'week', rankKind = 'all';
-  var col = null, sample = null, saving = Promise.resolve();
+  var online = false, saving = Promise.resolve();
 
   // ---------- helpers ----------
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -144,21 +148,21 @@
     });
   }
   function persist(day) {
-    if (!col) return;
+    if (!online) return;
     var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops) };
-    saving = saving.then(function () { return col.doc('dag-' + day.date).set(body); })
+    saving = saving.then(function () { return be.saveDay(body); })
       .catch(function () { msg('Opslaan is niet gelukt; wijzigingen staan alleen in dit venster.', true); });
   }
   function persistKinds() {
-    if (!col) return;
+    if (!online) return;
     var body = { kinds: Object.keys(kinds).map(function (k) { return { code: k, kind: kinds[k] }; }) };
-    saving = saving.then(function () { return col.doc('instellingen').set(body); })
+    saving = saving.then(function () { return be.saveSettings(body); })
       .catch(function () { msg('Opslaan is niet gelukt.', true); });
   }
   function removeDay(date) {
     delete days[date];
     if (cur === date) cur = latest();
-    if (col) saving = saving.then(function () { return col.doc('dag-' + date).delete(); }).catch(function () {});
+    if (online) saving = saving.then(function () { return be.deleteDay(date); }).catch(function () {});
     render();
   }
   function latest() { var k = Object.keys(days).sort(); return k.length ? k[k.length - 1] : null; }
@@ -192,14 +196,12 @@
 
   async function handleFile(file) {
     if (!file) return;
-    if (!sample) { msg('Foto lezen is hier niet beschikbaar.', true); return; }
+    if (!online) { msg('Log eerst in.', true); return; }
     msg('Foto lezen…'); setBusy(true);
     try {
-      var lim = sample.limits ? await sample.limits() : null;
-      if (lim && lim.images === false) throw new Error('Afbeeldingen worden hier niet ondersteund.');
       var blob = await shrink(file);
-      var out = await sample(PROMPT, { images: [blob], cache: false, modelTier: 'default' });
-      var m = String(out.text || '').match(/\{[\s\S]*\}/);
+      var text = await be.readPhoto(PROMPT, blob);
+      var m = String(text || '').match(/\{[\s\S]*\}/);
       if (!m) throw new Error('Geen leesbaar antwoord.');
       msg(addRows(JSON.parse(m[0])));
     } catch (e) {
@@ -384,29 +386,38 @@
   $('fPick').onchange = function (e) { handleFile(e.target.files[0]); };
   render();
 
-  async function boot() {
-    if (!window.claude || !window.claude.use) { msg('Draait buiten Claude: opslaan en foto lezen niet beschikbaar.', true); return; }
-    try { sample = await window.claude.use('sample'); } catch (e) { sample = null; }
-    if (!sample) msg('Foto lezen is hier niet beschikbaar.', true);
-    try {
-      var dbm = await window.claude.use('db'), user = await window.claude.use('user');
-      var uid = user && await user.id();
-      if (!dbm || !uid) { msg('Opslag niet beschikbaar: gegevens blijven enkel in dit venster.', true); return; }
-      col = dbm.collection('data/users/' + uid);
-      var timer = setTimeout(function () { msg('Opgeslagen gegevens zijn nog niet bereikbaar…'); }, 10000);
-      col.onSnapshot(function (snap) {
-        clearTimeout(timer);
+  function account(u) {
+    var a = $('acct'); a.textContent = '';
+    if (!be.configured) { a.appendChild(h('span', 'msg err', 'Firebase is nog niet ingesteld (firebase-config.js).')); return; }
+    if (u) {
+      a.appendChild(h('span', '', u.email || 'Ingelogd'));
+      var o = h('button', 'link', 'Afmelden'); o.onclick = function () { be.signOut(); }; a.appendChild(o);
+    } else {
+      var i = h('button', 'link primary', 'Inloggen met Google');
+      i.onclick = function () { be.signIn().catch(function (e) { msg('Inloggen mislukt: ' + (e && e.code || e), true); }); };
+      a.appendChild(i);
+    }
+  }
+
+  var unsub = null;
+  function boot() {
+    be.onUser(function (u) {
+      account(u);
+      if (unsub) { unsub(); unsub = null; }
+      online = !!u; $('app').classList.toggle('hidden', !u);
+      days = {}; kinds = {}; cur = null;
+      if (!u) { render(); return; }
+      var timer = setTimeout(function () { msg('Gegevens zijn nog niet bereikbaar…'); }, 10000);
+      unsub = be.subscribe(function (data) {
+        clearTimeout(timer); if ($('msg').textContent.indexOf('bereikbaar') !== -1) msg('');
         var next = {}, nk = {};
-        snap.docs.forEach(function (d) {
-          var x = d.data(); if (!x) return;
-          if (d.id === 'instellingen') { (x.kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; }); }
-          else if (x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops) };
-        });
+        (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops) }; });
+        ((data.instellingen || {}).kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; });
         days = next; kinds = nk;
         if (!cur || !days[cur]) cur = latest();
         render();
-      }, function () { clearTimeout(timer); msg('Opslag is niet bereikbaar.', true); });
-    } catch (e) { msg('Opslag niet beschikbaar.', true); }
+      }, function (e) { clearTimeout(timer); msg('Opslag is niet bereikbaar' + (e && e.code ? ' (' + e.code + ')' : '') + '.', true); });
+    });
   }
   boot();
 })();
