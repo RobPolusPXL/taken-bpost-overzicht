@@ -5,80 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pakketadressen</title>
 <style>
-  :root { --bg:#fafaf7; --fg:#1b1b1a; --mute:#8a8a84; --line:#e3e3dc; --acc:#c4161c; }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  main { max-width:560px; margin:0 auto; padding:28px 20px 80px; }
-  h1 { font-size:15px; font-weight:600; letter-spacing:.02em; margin:0 0 22px; }
+  :root { --bg:#f3f4f6; --card:#ffffff; --fg:#191919; --mute:#666666; --line:#e6e7ea; --acc:#c4161c; --blue:#257de0; --blue-soft:#e8f1fc; --warn:#fbb315; --good:#0aac23; --r:14px; }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:620px; margin:0 auto; padding:16px 14px 80px; }
   button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+  .top { display:flex; justify-content:space-between; align-items:center; margin:4px 2px 14px; }
+  h1 { font-size:20px; font-weight:700; margin:0; letter-spacing:-.01em; }
+  #acct { display:flex; gap:12px; align-items:center; font-size:13px; color:var(--mute); }
   .link { text-decoration:underline; text-underline-offset:3px; }
-  .link:disabled { color:var(--mute); text-decoration:none; cursor:default; }
-  .bar { display:flex; gap:22px; flex-wrap:wrap; align-items:baseline; margin-bottom:18px; }
+  .link:disabled, .btn:disabled { opacity:.5; cursor:default; }
+  .bar { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .primary { font-weight:600; color:var(--acc); }
-  .tabs { display:flex; gap:24px; border-bottom:1px solid var(--line); margin:6px 0 18px; }
-  .tabs button { padding:8px 0; color:var(--mute); margin-bottom:-1px; }
-  .tabs button[aria-current="true"] { color:var(--fg); border-bottom:1px solid var(--fg); }
-  .opts { display:flex; gap:16px; flex-wrap:wrap; font-size:14px; margin-bottom:14px; }
-  .opts button { color:var(--mute); padding:4px 0; }
-  .opts button[aria-current="true"] { color:var(--fg); border-bottom:1px solid var(--fg); }
-  .sum { font-size:14px; color:var(--mute); margin:0 0 14px; }
+  .actions { display:grid; grid-template-columns:1fr auto; gap:10px; margin-bottom:14px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:48px; padding:0 18px; border-radius:12px; font-weight:600; font-size:16px; }
+  .btn-main { background:var(--acc); color:#fff; }
+  .btn-sec { background:var(--card); border:1px solid var(--line); font-weight:500; font-size:15px; }
+  .tabs { display:grid; grid-template-columns:repeat(3,1fr); background:#e4e6ea; border-radius:12px; padding:4px; margin:0 0 14px; }
+  .tabs button { padding:9px 0; border-radius:9px; color:var(--mute); font-size:15px; font-weight:500; }
+  .tabs button[aria-current="true"] { background:var(--card); color:var(--fg); box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .opts { display:flex; gap:8px; overflow-x:auto; font-size:14px; margin:0 0 12px; padding-bottom:2px; }
+  .opts button { flex:none; color:var(--mute); padding:7px 13px; border-radius:999px; background:var(--card); border:1px solid var(--line); }
+  .opts button[aria-current="true"] { color:#fff; background:var(--fg); border-color:var(--fg); }
+  .card { background:var(--card); border-radius:var(--r); padding:16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .card h3 { margin:0 0 12px; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+  .tile { background:var(--card); border-radius:var(--r); padding:14px 14px 12px; box-shadow:0 1px 2px rgba(0,0,0,.04); min-width:0; }
+  .tile .k { font-size:13px; color:var(--mute); font-weight:500; }
+  .tile .v { font-size:34px; font-weight:700; line-height:1.1; margin:4px 0 2px; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+  .tile .s { font-size:12.5px; color:var(--mute); }
+  .tile.total { background:var(--fg); color:#fff; }
+  .tile.total .k, .tile.total .s { color:#c9c9c9; }
+  .tile .s .ok { color:#7ee08b; font-weight:600; }
+  .tile .s .warn { color:var(--warn); font-weight:600; }
+  .tile input { width:72px; font:inherit; font-size:15px; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:4px 8px; margin-top:4px; }
+  .progress { height:8px; border-radius:999px; background:var(--line); overflow:hidden; margin:8px 0 2px; }
+  .progress i { display:block; height:100%; background:var(--good); border-radius:999px; }
+  .prow { display:flex; justify-content:space-between; font-size:13px; color:var(--mute); }
+  .sum { font-size:14px; color:var(--mute); margin:0 0 12px; }
   .sum b { color:var(--fg); font-weight:600; }
-  input[type=search] { width:100%; font:inherit; padding:10px 0; border:0; border-bottom:1px solid var(--line); background:transparent; border-radius:0; outline:none; margin-bottom:6px; }
-  input[type=search]:focus { border-bottom-color:var(--fg); }
-  .street { padding:14px 0 12px; border-bottom:1px solid var(--line); }
-  .street h2 { font-size:15px; font-weight:600; margin:0 0 4px; }
+  input[type=search] { width:100%; font:inherit; padding:11px 14px; border:1px solid var(--line); background:var(--bg); border-radius:10px; outline:none; margin-bottom:6px; }
+  input[type=search]:focus { border-color:var(--fg); }
+  .street { padding:12px 0 10px; border-bottom:1px solid var(--line); }
+  .street:last-child { border-bottom:0; }
+  .street h2 { font-size:15px; font-weight:600; margin:0 0 8px; }
   .street h2 span { font-weight:400; color:var(--mute); font-size:13px; margin-left:6px; }
-  .nums { display:flex; flex-wrap:wrap; gap:2px 4px; margin-left:-6px; }
-  .num { min-height:38px; min-width:38px; padding:0 8px; font-variant-numeric:tabular-nums; }
-  .num.done { color:var(--mute); text-decoration:line-through; }
-  .num small { color:var(--mute); margin-left:3px; }
-  .num sup { color:var(--acc); font-weight:600; font-size:11px; margin-left:3px; text-decoration:none; display:inline-block; }
-  body.edit .num { color:var(--acc); }
+  .nums { display:flex; flex-wrap:wrap; gap:8px; }
+  .num { min-height:44px; min-width:52px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .num.done { color:var(--mute); background:var(--bg); text-decoration:line-through; font-weight:400; }
+  .num small { color:var(--mute); margin-left:4px; font-weight:500; font-size:12px; }
+  .num sup { color:var(--acc); font-weight:700; font-size:11px; margin-left:3px; text-decoration:none; display:inline-block; }
+  body.edit .num { border-color:var(--acc); color:var(--acc); }
   body.edit .num::after { content:" ×"; }
-  .msg { font-size:14px; color:var(--mute); min-height:20px; margin:0 0 6px; }
+  .msg { font-size:14px; color:var(--mute); min-height:0; margin:0 2px 10px; }
+  .msg:empty { display:none; }
   .msg.err { color:var(--acc); }
-  .empty { color:var(--mute); margin-top:36px; }
-  .foot { margin-top:34px; font-size:12.5px; color:var(--mute); }
-  .hidden { display:none; }
-  .chk { display:grid; grid-template-columns:1fr 64px 92px 24px; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .empty { color:var(--mute); margin:20px 0; }
+  .foot { margin-top:24px; font-size:12px; color:var(--mute); text-align:center; }
+  .hidden { display:none !important; }
+  .chk { display:grid; grid-template-columns:1fr 64px 92px 28px; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
   .chk input, .chk select, .chk-date input { font:inherit; font-size:15px; color:inherit; background:transparent; border:0; border-bottom:1px solid transparent; padding:6px 0; min-width:0; border-radius:0; }
   .chk input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk .miss { border-bottom-color:var(--acc); }
   .chk.off input, .chk.off select { text-decoration:line-through; color:var(--mute); }
   .chk select.miss { color:var(--acc); }
-  .pugo { display:flex; align-items:baseline; gap:10px; font-size:14px; color:var(--mute); margin:0 0 14px; }
-  .pugo input { width:70px; font:inherit; font-size:15px; color:var(--fg); background:transparent; border:0; border-bottom:1px solid var(--line); padding:4px 0; border-radius:0; }
-  .pugo input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk-date { display:block; font-size:14px; color:var(--mute); margin-bottom:10px; }
   .chk-date input { color:var(--fg); border-bottom:1px solid var(--line); }
   .tbl { display:grid; grid-template-columns:1fr repeat(6, auto); gap:0; font-variant-numeric:tabular-nums; font-size:14px; }
   .tbl > div { padding:9px 0 9px 10px; border-bottom:1px solid var(--line); }
   .tbl > div:nth-child(7n+1) { padding-left:0; }
-  .tbl .h { font-size:11.5px; }
   .tbl .r { text-align:right; }
-  .tbl .h { color:var(--mute); font-size:12.5px; padding-bottom:6px; }
-  .tbl .cur { font-weight:600; }
-  .rank { display:grid; grid-template-columns:28px 1fr auto; gap:0 12px; align-items:baseline; padding:11px 0; border-bottom:1px solid var(--line); }
-  .rank .pos { color:var(--mute); font-variant-numeric:tabular-nums; }
-  .rank .adr { font-weight:600; }
-  .rank .sub { color:var(--mute); font-size:13px; font-weight:400; }
-  .rank .cnt { font-variant-numeric:tabular-nums; text-align:right; }
-  h3 { font-size:13px; font-weight:600; color:var(--mute); margin:30px 0 8px; letter-spacing:.02em; }
-  .code { display:flex; justify-content:space-between; align-items:baseline; padding:9px 0; border-bottom:1px solid var(--line); font-size:15px; }
-  .code span { color:var(--mute); font-size:13px; margin-left:8px; }
+  .tbl .h { color:var(--mute); font-size:11.5px; padding-bottom:6px; }
+  .tbl .cur { font-weight:700; }
+  details.more summary { cursor:pointer; color:var(--mute); font-size:13px; margin-top:10px; }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart .tip { position:absolute; pointer-events:none; background:var(--fg); color:#fff; font-size:12.5px; line-height:1.4; padding:7px 9px; border-radius:8px; white-space:nowrap; transform:translate(-50%,-100%); }
+  .rank { display:grid; grid-template-columns:26px 1fr auto; gap:2px 10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .rank:last-of-type { border-bottom:0; }
+  .rank .pos { color:var(--mute); font-variant-numeric:tabular-nums; font-weight:600; }
+  .rank .adr { font-weight:600; min-width:0; }
+  .rank .sub { color:var(--mute); font-size:12.5px; font-weight:400; }
+  .rank .cnt { font-variant-numeric:tabular-nums; text-align:right; font-weight:700; font-size:17px; }
+  .rank .track { grid-column:2 / 4; height:6px; border-radius:999px; background:var(--blue-soft); overflow:hidden; }
+  .rank .track i { display:block; height:100%; background:var(--blue); border-radius:999px; }
+  h3 { font-size:13px; font-weight:600; color:var(--mute); margin:0 0 8px; letter-spacing:.03em; text-transform:uppercase; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Pakketadressen</h1>
-  <div class="bar" id="acct" style="font-size:14px"></div>
+  <div class="top"><h1>Pakketadressen</h1><div id="acct"></div></div>
   <p class="msg" id="msg"></p>
 
   <div id="app" class="hidden">
-  <div class="bar">
-    <button class="link primary" id="snap">Foto nemen</button>
-    <button class="link" id="pick" style="font-size:14px">Bestand kiezen</button>
+  <div class="actions">
+    <button class="btn btn-main" id="snap">Foto nemen</button>
+    <button class="btn btn-sec" id="pick">Bestand</button>
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
   <input type="file" id="fPick" accept="image/*" multiple class="hidden">
@@ -368,47 +391,67 @@ import * as be from './backend.js';
     if (dates.length) opts(v, dates.map(function (d) { return [d, fmt(d)]; }), cur, function (d) { cur = d; render(); });
     var day = cur && days[cur];
     if (!day) {
-      v.appendChild(h('p', 'empty', 'Nog geen routelijst. Neem een foto van pagina 1, daarna van de volgende pagina’s.'));
-      pugoField(v, null); return;
+      var e = h('div', 'card'); e.appendChild(h('p', 'empty', 'Nog geen routelijst. Neem een foto van pagina 1, daarna van de volgende pagina’s.'));
+      v.appendChild(e);
+      var t0 = h('div', 'tiles'); t0.appendChild(pugoTile(null)); v.appendChild(t0);
+      return;
     }
-
     var tt = dayTotals(day), done = day.stops.filter(function (s) { return s.done; }).length;
-    var sum = h('p', 'sum');
-    sum.appendChild(h('b', '', day.stops.length + ' adressen'));
-    var sub = [tt.s ? tt.s + ' te tekenen' : '', tt.c ? tt.c + ' betaal' : ''].filter(Boolean);
-    var parts = [tt.p + ' pakjes' + (sub.length ? ' (waarvan ' + sub.join(', ') + ')' : '')];
-    if (tt.a) parts.push(tt.a + ' aangetekend');
-    if (tt.u) parts.push(tt.u + ' PUGO');
-    sum.appendChild(document.createTextNode(' · ' + tt.all + ' items' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + (parts.length ? ' · ' + parts.join(', ') : '') + ' · ' + done + ' klaar'));
-    v.appendChild(sum);
-    pugoField(v, day);
 
-    var tools = h('div', 'bar'); tools.style.fontSize = '14px';
-    var be = h('button', 'link', edit ? 'Klaar met bewerken' : 'Bewerk');
-    be.onclick = function () { edit = !edit; document.body.classList.toggle('edit', edit); render(); };
-    var bw = h('button', 'link', 'Dag wissen');
+    // kerncijfers
+    var tiles = h('div', 'tiles');
+    tiles.appendChild(tile('Pakjes', tt.p, [tt.s ? tt.s + ' te tekenen' : '', tt.c ? tt.c + ' betaal' : ''].filter(Boolean).join(' · ') || 'geen te tekenen of betaal'));
+    tiles.appendChild(tile('Aangetekend', tt.a, 'IZ'));
+    tiles.appendChild(pugoTile(day));
+    var tot = tile('Totaal', tt.all, '', 'total');
+    var ts = tot.querySelector('.s');
+    if (day.declared) {
+      var diff = tt.all - day.declared;
+      ts.appendChild(document.createTextNode('lijst ' + day.declared + ' · '));
+      ts.appendChild(h('span', diff === 0 ? 'ok' : 'warn', diff === 0 ? '✓ klopt' : '⚠ ' + (diff > 0 ? '+' : '') + diff));
+    } else ts.textContent = 'geen totaal van de lijst';
+    tiles.appendChild(tot);
+    v.appendChild(tiles);
+
+    // voortgang + adressen
+    var card = h('div', 'card');
+    var pr = h('div', 'prow'); pr.appendChild(h('span', '', day.stops.length + ' adressen')); pr.appendChild(h('span', '', done + ' klaar'));
+    card.appendChild(pr);
+    var bar = h('div', 'progress'), fill = h('i'); fill.style.width = (day.stops.length ? Math.round(done / day.stops.length * 100) : 0) + '%'; bar.appendChild(fill);
+    card.appendChild(bar);
+    var tools = h('div', 'bar'); tools.style.cssText = 'font-size:14px;margin:12px 0 10px';
+    var bed = h('button', 'link', edit ? 'Klaar met bewerken' : 'Bewerk');
+    bed.onclick = function () { edit = !edit; document.body.classList.toggle('edit', edit); render(); };
+    var bw = h('button', 'link', 'Dag wissen'); bw.style.color = 'var(--mute)';
     bw.onclick = function () { if (bw.dataset.sure) removeDay(day.date); else { bw.dataset.sure = 1; bw.textContent = 'Zeker? Tik nogmaals'; } };
-    tools.appendChild(be); tools.appendChild(bw); v.appendChild(tools);
-
+    tools.appendChild(bed); tools.appendChild(bw); card.appendChild(tools);
     var inp = h('input'); inp.type = 'search'; inp.placeholder = 'Zoek straat'; inp.value = q;
     var list = h('div');
     inp.oninput = function () { q = inp.value; renderList(day, list); };
-    v.appendChild(inp); v.appendChild(list);
+    card.appendChild(inp); card.appendChild(list);
+    v.appendChild(card);
     renderList(day, list);
   }
 
-  function pugoField(v, day) {
-    var row = h('label', 'pugo', 'PUGO ');
+  function tile(k, val, sub, cls) {
+    var t = h('div', 'tile' + (cls ? ' ' + cls : ''));
+    t.appendChild(h('div', 'k', k)); t.appendChild(h('div', 'v', String(val))); t.appendChild(h('div', 's', sub || ''));
+    return t;
+  }
+  function pugoTile(day) {
+    var t = tile('PUGO', day ? pugoOf(day) : 0, '');
+    var sEl = t.querySelector('.s');
+    var lab = h('label', '', 'zelf: ');
     var inp = h('input'); inp.type = 'number'; inp.min = '0'; inp.inputMode = 'numeric'; inp.value = day && day.pugo ? day.pugo : ''; inp.placeholder = '0';
-    row.appendChild(inp);
-    if (day && day.pugoAuto) row.appendChild(h('span', '', '+ ' + day.pugoAuto + ' van Koolmijnlaan 236'));
-    if (!day) row.appendChild(h('span', '', 'voor ' + fmt(todayISO())));
+    lab.appendChild(inp); sEl.appendChild(lab);
+    if (day && day.pugoAuto) sEl.appendChild(h('div', '', '+ ' + day.pugoAuto + ' Koolmijnlaan 236'));
+    if (!day) sEl.appendChild(h('div', '', 'voor ' + fmt(todayISO())));
     inp.onchange = function () {
       var n = Math.max(0, parseInt(inp.value, 10) || 0);
       var d = day || days[todayISO()] || { date: todayISO(), declared: null, sigs: [], stops: [], pugo: 0, pugoAuto: 0 };
       d.pugo = n; days[d.date] = d; cur = d.date; persist(d); render();
     };
-    v.appendChild(row);
+    return t;
   }
 
   function renderList(day, host) {
@@ -450,10 +493,10 @@ import * as be from './backend.js';
   }
 
   // --- ranking
-  var rankLimit = 25;
+  var rankLimit = 10;
   function renderRank(v) {
-    opts(v, [['week', 'Deze week'], ['maand', 'Deze maand'], ['jaar', 'Dit jaar'], ['alles', 'Alles']], rankPeriod, function (x) { rankPeriod = x; rankLimit = 25; render(); });
-    opts(v, [['all', 'Alle']].concat(CATS.map(function (k) { return [k[0], k[1]]; })), rankKind, function (x) { rankKind = x; rankLimit = 25; render(); });
+    opts(v, [['week', 'Deze week'], ['maand', 'Deze maand'], ['jaar', 'Dit jaar'], ['alles', 'Alles']], rankPeriod, function (x) { rankPeriod = x; rankLimit = 10; render(); });
+    opts(v, [['all', 'Alle'], ['p', 'Pakjes'], ['s', 'Te tekenen'], ['c', 'Betaal'], ['a', 'Aangetekend']], rankKind, function (x) { rankKind = x; rankLimit = 10; render(); });
 
     var fn = keyFn[rankPeriod], nowKey = fn(todayISO()), map = {};
     Object.keys(days).forEach(function (d) {
@@ -468,46 +511,99 @@ import * as be from './backend.js';
     });
     var rows = Object.keys(map).map(function (k) { return map[k]; });
     rows.sort(function (x, y) { return y.n - x.n || y.days - x.days || (x.street + x.nr).localeCompare(y.street + y.nr, 'nl', { numeric: true }); });
-    if (!rows.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens voor deze periode.')); return; }
-
-    var pos = 0, prev = null, prevPos = 0;
+    var card = h('div', 'card');
+    if (!rows.length) { card.appendChild(h('p', 'empty', 'Nog geen gegevens voor deze periode.')); v.appendChild(card); return; }
+    var max = rows[0].n, pos = 0, prev = null, prevPos = 0;
     rows.slice(0, rankLimit).forEach(function (r, i) {
       var ties = prev && prev.n === r.n && prev.days === r.days; pos = ties ? prevPos : i + 1; prev = r; prevPos = pos;
       var row = h('div', 'rank'); row.appendChild(h('div', 'pos', String(pos)));
       var mid = h('div', 'adr', r.street + ' ' + r.nr);
-      var sub = [r.gem, 'op ' + r.days + (r.days === 1 ? ' dag' : ' dagen')];
+      var sub = ['op ' + r.days + (r.days === 1 ? ' dag' : ' dagen')];
       if (rankKind === 'all' && (r.s || r.c || r.a)) sub.push([r.p ? r.p + ' pakjes' : '', r.s ? r.s + ' te tekenen' : '', r.c ? r.c + ' betaal' : '', r.a ? r.a + ' aangetekend' : ''].filter(Boolean).join(', '));
-      mid.appendChild(h('div', 'sub', sub.filter(Boolean).join(' · ')));
+      mid.appendChild(h('div', 'sub', sub.join(' · ')));
       row.appendChild(mid); row.appendChild(h('div', 'cnt', String(r.n)));
-      v.appendChild(row);
+      var tr = h('div', 'track'), f = h('i'); f.style.width = Math.max(4, Math.round(r.n / max * 100)) + '%'; tr.appendChild(f); row.appendChild(tr);
+      card.appendChild(row);
     });
     if (rows.length > rankLimit) {
-      var more = h('button', 'link', 'Toon meer'); more.style.marginTop = '16px'; more.onclick = function () { rankLimit += 25; render(); };
-      v.appendChild(more);
+      var more = h('button', 'link', 'Toon meer'); more.style.marginTop = '12px'; more.onclick = function () { rankLimit += 15; render(); };
+      card.appendChild(more);
     }
+    v.appendChild(card);
   }
 
   // --- totalen
-  function renderTot(v) {
-    var dates = Object.keys(days);
-    if (!dates.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens.')); return; }
-    [['week', 'Per week', 12], ['maand', 'Per maand', 12], ['jaar', 'Per jaar', 99]].forEach(function (sec) {
-      var fn = keyFn[sec[0]], agg = {}, nowKey = fn(todayISO());
-      var z = function () { return { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 }; };
-      agg[nowKey] = z();
-      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
-      v.appendChild(h('h3', '', sec[1].toUpperCase()));
-      var tbl = h('div', 'tbl');
-      [''].concat(['Pakjes', 'w.v. teken', 'w.v. betaal', 'Aang.', 'PUGO', 'Tot.']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
-      Object.keys(agg).sort().reverse().slice(0, sec[2]).forEach(function (k) {
-        var cls = k === nowKey ? ' cur' : '', a = agg[k];
-        tbl.appendChild(h('div', cls.trim(), label(sec[0], k)));
-        ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { tbl.appendChild(h('div', 'r' + cls, String(a[q]))); });
-      });
-      v.appendChild(tbl);
+  function aggregate(period) {
+    var fn = keyFn[period], agg = {}, nowKey = fn(todayISO());
+    var z = function () { return { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 }; };
+    agg[nowKey] = z();
+    Object.keys(days).forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
+    return { agg: agg, nowKey: nowKey };
+  }
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function sv(tag, attrs) { var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  // één reeks (totaal per periode), staven in één blauw, tooltip met opsplitsing bij tikken/hover
+  function barChart(keys, agg, period, nowKey) {
+    var wrap = h('div', 'chart'), W = 560, H = 200, pl = 30, pb = 26, pt = 18;
+    var max = Math.max(1, Math.max.apply(null, keys.map(function (k) { return agg[k].all; })));
+    var step = Math.pow(10, Math.floor(Math.log10(max))); var top = Math.ceil(max / step) * step; if (top / step <= 2) step /= 2;
+    var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Totaal per ' + period });
+    for (var g = 0; g <= top; g += step) {
+      var y = H - pb - (g / top) * (H - pb - pt);
+      svg.appendChild(sv('line', { x1: pl, x2: W, y1: y, y2: y, stroke: '#e6e7ea', 'stroke-width': 1 }));
+      var tl = sv('text', { x: pl - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#666' }); tl.textContent = g; svg.appendChild(tl);
+    }
+    var bw = (W - pl) / keys.length, barW = Math.min(36, bw * 0.6);
+    var tip = h('div', 'tip hidden');
+    keys.forEach(function (k, i) {
+      var a = agg[k], x = pl + i * bw + (bw - barW) / 2, bh = (a.all / top) * (H - pb - pt), y = H - pb - bh;
+      if (bh > 0) {
+        var r = Math.min(4, bh, barW / 2);
+        svg.appendChild(sv('path', { d: 'M' + x + ',' + (H - pb) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + barW - r) + 'Q' + (x + barW) + ',' + y + ' ' + (x + barW) + ',' + (y + r) + 'V' + (H - pb) + 'Z', fill: k === nowKey ? '#257de0' : '#84b9f3' }));
+      }
+      if (k === nowKey && a.all) { var vl = sv('text', { x: x + barW / 2, y: y - 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#191919' }); vl.textContent = a.all; svg.appendChild(vl); }
+      var xl = sv('text', { x: x + barW / 2, y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: '#666' });
+      xl.textContent = period === 'week' ? 'W' + parseInt(k.split('-W')[1], 10) : new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString('nl-BE', { month: 'short' }).replace('.', '');
+      svg.appendChild(xl);
+      var hit = sv('rect', { x: pl + i * bw, y: pt - 10, width: bw, height: H - pb - pt + 10, fill: 'transparent', style: 'cursor:pointer' });
+      var show = function () {
+        tip.textContent = '';
+        tip.appendChild(h('div', '', label(period, k) + ': ' + a.all));
+        tip.appendChild(h('div', '', a.p + ' pakjes · ' + a.a + ' aangetekend · ' + a.u + ' PUGO'));
+        tip.classList.remove('hidden');
+        var px = (x + barW / 2) / W * wrap.clientWidth, py = Math.max(28, y / H * wrap.clientHeight - 6);
+        tip.style.left = Math.min(Math.max(px, 90), wrap.clientWidth - 90) + 'px'; tip.style.top = py + 'px';
+      };
+      hit.addEventListener('pointerenter', show); hit.addEventListener('click', show);
+      hit.addEventListener('pointerleave', function (ev) { if (ev.pointerType === 'mouse') tip.classList.add('hidden'); });
+      svg.appendChild(hit);
     });
-
-    var leg = h('p', 'sum', 'Pakjes = alle P2/P3, ook met Sign (te tekenen) of COD (betaal). IZ… = aangetekend. Afwezig, Postpunt en Buslichting worden niet meegeteld. Koolmijnlaan 236 telt als PUGO.'); leg.style.marginTop = '24px'; v.appendChild(leg);
+    wrap.appendChild(svg); wrap.appendChild(tip);
+    return wrap;
+  }
+  function table(keys, agg, period, nowKey) {
+    var tbl = h('div', 'tbl');
+    [''].concat(['Pakjes', 'w.v. teken', 'w.v. betaal', 'Aang.', 'PUGO', 'Tot.']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
+    keys.slice().reverse().forEach(function (k) {
+      var cls = k === nowKey ? ' cur' : '', a = agg[k];
+      tbl.appendChild(h('div', cls.trim(), label(period, k)));
+      ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { tbl.appendChild(h('div', 'r' + cls, String(a[q]))); });
+    });
+    return tbl;
+  }
+  function renderTot(v) {
+    if (!Object.keys(days).length) { var e = h('div', 'card'); e.appendChild(h('p', 'empty', 'Nog geen gegevens.')); v.appendChild(e); return; }
+    [['week', 'Per week', 8], ['maand', 'Per maand', 12]].forEach(function (sec) {
+      var A = aggregate(sec[0]), keys = Object.keys(A.agg).sort().slice(-sec[2]);
+      var card = h('div', 'card'); card.appendChild(h('h3', '', sec[1]));
+      card.appendChild(barChart(keys, A.agg, sec[0], A.nowKey));
+      var det = h('details', 'more'); det.appendChild(h('summary', '', 'Tabel'));
+      det.appendChild(table(keys, A.agg, sec[0], A.nowKey)); card.appendChild(det);
+      v.appendChild(card);
+    });
+    var Y = aggregate('jaar'), yk = Object.keys(Y.agg).sort();
+    var yc = h('div', 'card'); yc.appendChild(h('h3', '', 'Per jaar')); yc.appendChild(table(yk, Y.agg, 'jaar', Y.nowKey)); v.appendChild(yc);
+    v.appendChild(h('p', 'sum', 'Pakjes = alle P2/P3, ook met Sign (te tekenen) of COD (betaal). IZ… = aangetekend. Afwezig, Postpunt en Buslichting worden niet meegeteld. Koolmijnlaan 236 telt als PUGO.'));
   }
 
   // ---------- start ----------
@@ -521,10 +617,9 @@ import * as be from './backend.js';
     var a = $('acct'); a.textContent = '';
     if (!be.configured) { a.appendChild(h('span', 'msg err', 'Firebase is nog niet ingesteld (firebase-config.js).')); return; }
     if (u) {
-      a.appendChild(h('span', '', u.email || 'Ingelogd'));
-      var o = h('button', 'link', 'Afmelden'); o.onclick = function () { be.signOut(); }; a.appendChild(o);
+      var o = h('button', 'link', 'Afmelden'); o.title = u.email || ''; o.onclick = function () { be.signOut(); }; a.appendChild(o);
     } else {
-      var i = h('button', 'link primary', 'Inloggen met Google');
+      var i = h('button', 'btn btn-main', 'Inloggen met Google'); i.style.minHeight = '40px'; i.style.fontSize = '14px';
       i.onclick = function () { be.signIn().catch(function (e) { msg('Inloggen mislukt: ' + (e && e.code || e), true); }); };
       a.appendChild(i);
     }
