@@ -128,6 +128,7 @@ import * as be from './backend.js';
   }
   // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
   function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
+  function isPugo(r) { return isPugoAddr(r.street, r.nr) || /^\s*PUGO\s*$/i.test(r.product || ''); }
   function pugoOf(day) { return (day.pugo || 0) + (day.pugoAuto || 0); }
   function dayTotals(day) {
     var t = { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 };
@@ -204,7 +205,7 @@ import * as be from './backend.js';
 
   var PROMPT = [
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
-    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P2 COD", "IZ Sign"). Staat in de kolom Voorkeur/Afzender "Afwezig", "Postpunt" of "Buslichting", zet dat woord dan achteraan in product (bv. "P2 Postpunt").',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
     'Antwoord enkel met JSON in exact dit formaat:',
@@ -219,7 +220,8 @@ import * as be from './backend.js';
     var m = String(text || '').match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
-    var rows = (res.rows || []).filter(function (r) { return r && r.street && !isIgnored(r.product); }).map(function (r) {
+    // lege productcel (geen zending) en Afwezig/Postpunt/Buslichting overslaan; null = onleesbaar, blijft staan ter controle
+    var rows = (res.rows || []).filter(function (r) { return r && r.street && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
       return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
     });
     return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
@@ -318,7 +320,7 @@ import * as be from './backend.js';
     day.sigs.push(sig);
     if (typeof res.declared_items === 'number') day.declared = res.declared_items;
     var page = day.sigs.length, toPugo = 0;
-    rows = rows.filter(function (r) { if (isPugoAddr(r.street, r.nr)) { toPugo++; return false; } return true; });
+    rows = rows.filter(function (r) { if (isPugo(r)) { toPugo++; return false; } return true; });
     day.pugoAuto = (day.pugoAuto || 0) + toPugo;
     rows.forEach(function (r, ri) {
       var seq = page * 1000 + ri;
