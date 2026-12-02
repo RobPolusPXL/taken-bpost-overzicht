@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pakketadressen</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1b1b1a; --mute:#8a8a84; --line:#e3e3dc; --acc:#c4161c; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:28px 20px 80px; }
+  h1 { font-size:15px; font-weight:600; letter-spacing:.02em; margin:0 0 22px; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+  .link { text-decoration:underline; text-underline-offset:3px; }
+  .link:disabled { color:var(--mute); text-decoration:none; cursor:default; }
+  .bar { display:flex; gap:22px; flex-wrap:wrap; align-items:baseline; margin-bottom:18px; }
+  .primary { font-weight:600; color:var(--acc); }
+  .tabs { display:flex; gap:24px; border-bottom:1px solid var(--line); margin:6px 0 18px; }
+  .tabs button { padding:8px 0; color:var(--mute); margin-bottom:-1px; }
+  .tabs button[aria-current="true"] { color:var(--fg); border-bottom:1px solid var(--fg); }
+  .opts { display:flex; gap:16px; flex-wrap:wrap; font-size:14px; margin-bottom:14px; }
+  .opts button { color:var(--mute); padding:4px 0; }
+  .opts button[aria-current="true"] { color:var(--fg); border-bottom:1px solid var(--fg); }
+  .sum { font-size:14px; color:var(--mute); margin:0 0 14px; }
+  .sum b { color:var(--fg); font-weight:600; }
+  input[type=search] { width:100%; font:inherit; padding:10px 0; border:0; border-bottom:1px solid var(--line); background:transparent; border-radius:0; outline:none; margin-bottom:6px; }
+  input[type=search]:focus { border-bottom-color:var(--fg); }
+  .street { padding:14px 0 12px; border-bottom:1px solid var(--line); }
+  .street h2 { font-size:15px; font-weight:600; margin:0 0 4px; }
+  .street h2 span { font-weight:400; color:var(--mute); font-size:13px; margin-left:6px; }
+  .nums { display:flex; flex-wrap:wrap; gap:2px 4px; margin-left:-6px; }
+  .num { min-height:38px; min-width:38px; padding:0 8px; font-variant-numeric:tabular-nums; }
+  .num.done { color:var(--mute); text-decoration:line-through; }
+  .num small { color:var(--mute); margin-left:3px; }
+  .num sup { color:var(--acc); font-weight:600; font-size:11px; margin-left:3px; text-decoration:none; display:inline-block; }
+  body.edit .num { color:var(--acc); }
+  body.edit .num::after { content:" ×"; }
+  .msg { font-size:14px; color:var(--mute); min-height:20px; margin:0 0 6px; }
+  .msg.err { color:var(--acc); }
+  .empty { color:var(--mute); margin-top:36px; }
+  .foot { margin-top:34px; font-size:12.5px; color:var(--mute); }
+  .hidden { display:none; }
+  .tbl { display:grid; grid-template-columns:1fr auto auto auto; gap:0; font-variant-numeric:tabular-nums; font-size:15px; }
+  .tbl > div { padding:9px 0 9px 18px; border-bottom:1px solid var(--line); }
+  .tbl > div:nth-child(4n+1) { padding-left:0; }
+  .tbl .r { text-align:right; }
+  .tbl .h { color:var(--mute); font-size:12.5px; padding-bottom:6px; }
+  .tbl .cur { font-weight:600; }
+  .rank { display:grid; grid-template-columns:28px 1fr auto; gap:0 12px; align-items:baseline; padding:11px 0; border-bottom:1px solid var(--line); }
+  .rank .pos { color:var(--mute); font-variant-numeric:tabular-nums; }
+  .rank .adr { font-weight:600; }
+  .rank .sub { color:var(--mute); font-size:13px; font-weight:400; }
+  .rank .cnt { font-variant-numeric:tabular-nums; text-align:right; }
+  h3 { font-size:13px; font-weight:600; color:var(--mute); margin:30px 0 8px; letter-spacing:.02em; }
+  .code { display:flex; justify-content:space-between; align-items:baseline; padding:9px 0; border-bottom:1px solid var(--line); font-size:15px; }
+  .code span { color:var(--mute); font-size:13px; margin-left:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pakketadressen</h1>
+
+  <div class="bar">
+    <button class="link primary" id="snap">Foto nemen</button>
+    <button class="link" id="pick" style="font-size:14px">Bestand kiezen</button>
+  </div>
+  <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
+  <input type="file" id="fPick" accept="image/*" class="hidden">
+  <p class="msg" id="msg"></p>
+
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+
+  <p class="foot">Alleen straat, huisnummer, gemeente en producttype worden bewaard. Geen namen, geen barcodes, geen foto.</p>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
+  var kinds = {};             // productcode -> 'p' | 'a' (eigen keuze)
+  var cur = null, q = '', edit = false;
+  var view = 'dag', rankPeriod = 'week', rankKind = 'all';
+  var col = null, sample = null, saving = Promise.resolve();
+
+  // ---------- helpers ----------
+  function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function msg(t, err) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg' + (err ? ' err' : ''); }
+  function todayISO() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function fmt(iso) { var p = iso.split('-'); return p[2] + '/' + p[1]; }
+  function parse(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function title(s) { return String(s).toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, function (_, a, b) { return a + b.toUpperCase(); }).trim(); }
+  function normNr(s) { return String(s == null ? '' : s).replace(/\s*\/\s*/g, '/').replace(/\s+/g, '').trim(); }
+  function normCode(s) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s || '?'; }
+
+  // soort per productcode: eigen keuze, anders een gok op basis van de code
+  function kindOf(code) {
+    if (kinds[code]) return kinds[code];
+    return /sign|aangetek|regist|^R\d?$/i.test(code) ? 'a' : 'p';
+  }
+  function counts(s) {
+    var p = 0, a = 0;
+    Object.keys(s.c).forEach(function (k) { if (kindOf(k) === 'a') a += s.c[k]; else p += s.c[k]; });
+    return { p: p, a: a };
+  }
+  function dayTotals(day) {
+    var t = { p: 0, a: 0 };
+    day.stops.forEach(function (s) { var c = counts(s); t.p += c.p; t.a += c.a; });
+    return t;
+  }
+
+  // ---------- perioden ----------
+  function isoWeek(d) {
+    var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    var dn = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dn);
+    var y = t.getUTCFullYear();
+    return { y: y, w: Math.ceil(((t - new Date(Date.UTC(y, 0, 1))) / 864e5 + 1) / 7) };
+  }
+  var keyFn = {
+    week: function (iso) { var r = isoWeek(parse(iso)); return r.y + '-W' + String(r.w).padStart(2, '0'); },
+    maand: function (iso) { return iso.slice(0, 7); },
+    jaar: function (iso) { return iso.slice(0, 4); },
+    alles: function () { return 'alles'; }
+  };
+  function label(period, key) {
+    if (period === 'week') return 'Week ' + parseInt(key.split('-W')[1], 10) + ' · ' + key.slice(0, 4);
+    if (period === 'maand') { var p = key.split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' }); }
+    return key;
+  }
+
+  // ---------- opslag ----------
+  function packStops(stops) {
+    return stops.map(function (s) {
+      return { id: s.id, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return [k, s.c[k]]; }) };
+    });
+  }
+  function unpackStops(arr) {
+    return (arr || []).map(function (s) {
+      var c = {};
+      if (Array.isArray(s.c)) s.c.forEach(function (x) { c[x[0]] = x[1]; });
+      else c['?'] = s.n || 1;
+      return { id: s.id == null ? null : s.id, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, c: c };
+    });
+  }
+  function persist(day) {
+    if (!col) return;
+    var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops) };
+    saving = saving.then(function () { return col.doc('dag-' + day.date).set(body); })
+      .catch(function () { msg('Opslaan is niet gelukt; wijzigingen staan alleen in dit venster.', true); });
+  }
+  function persistKinds() {
+    if (!col) return;
+    var body = { kinds: Object.keys(kinds).map(function (k) { return { code: k, kind: kinds[k] }; }) };
+    saving = saving.then(function () { return col.doc('instellingen').set(body); })
+      .catch(function () { msg('Opslaan is niet gelukt.', true); });
+  }
+  function removeDay(date) {
+    delete days[date];
+    if (cur === date) cur = latest();
+    if (col) saving = saving.then(function () { return col.doc('dag-' + date).delete(); }).catch(function () {});
+    render();
+  }
+  function latest() { var k = Object.keys(days).sort(); return k.length ? k[k.length - 1] : null; }
+
+  // ---------- foto -> adressen ----------
+  function shrink(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 2200, s = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? res(b) : rej(new Error('blob')); }, 'image/jpeg', 0.88);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
+      img.src = url;
+    });
+  }
+
+  var PROMPT = [
+    'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (de tekst uit de kolom Product, exact zoals gedrukt, bv. "P2", "P3" of "IZ Sign").',
+    'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
+    'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
+    'Antwoord enkel met JSON, zonder uitleg, in exact dit formaat:',
+    '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2"}]}',
+    'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
+  ].join('\n');
+
+  async function handleFile(file) {
+    if (!file) return;
+    if (!sample) { msg('Foto lezen is hier niet beschikbaar.', true); return; }
+    msg('Foto lezen…'); setBusy(true);
+    try {
+      var lim = sample.limits ? await sample.limits() : null;
+      if (lim && lim.images === false) throw new Error('Afbeeldingen worden hier niet ondersteund.');
+      var blob = await shrink(file);
+      var out = await sample(PROMPT, { images: [blob], cache: false, modelTier: 'default' });
+      var m = String(out.text || '').match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('Geen leesbaar antwoord.');
+      msg(addRows(JSON.parse(m[0])));
+    } catch (e) {
+      msg((e && e.message) ? e.message : 'Uitlezen is niet gelukt.', true);
+    } finally { setBusy(false); }
+  }
+
+  function addRows(res) {
+    var rows = (res.rows || []).filter(function (r) { return r && r.street; });
+    if (!rows.length) throw new Error('Geen rijen gevonden op de foto.');
+    var date = /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : (cur || todayISO());
+    var day = days[date] || { date: date, declared: null, sigs: [], stops: [] };
+    var sig = rows.map(function (r) { return r.id + ':' + normNr(r.nr); }).join(',');
+    if (day.sigs.indexOf(sig) !== -1) { cur = date; view = 'dag'; render(); return 'Deze pagina stond er al in.'; }
+    day.sigs.push(sig);
+    if (typeof res.declared_items === 'number') day.declared = res.declared_items;
+    rows.forEach(function (r) {
+      var street = title(r.street), nr = normNr(r.nr), gem = r.gemeente ? title(r.gemeente) : '', code = normCode(r.product);
+      var id = typeof r.id === 'number' ? r.id : null;
+      var key = (street + '|' + nr).toLowerCase();
+      var s = day.stops.find(function (x) { return (x.street + '|' + x.nr).toLowerCase() === key; });
+      if (s) { s.c[code] = (s.c[code] || 0) + 1; if (id != null && (s.id == null || id < s.id)) s.id = id; }
+      else { var c = {}; c[code] = 1; day.stops.push({ id: id, street: street, nr: nr, gem: gem, c: c, done: false }); }
+    });
+    days[date] = day; cur = date; view = 'dag';
+    persist(day); render();
+    return rows.length + ' rijen toegevoegd.';
+  }
+  function setBusy(b) { $('snap').disabled = b; $('pick').disabled = b; }
+
+  // ---------- weergave ----------
+  function render() {
+    var t = $('tabs'); t.textContent = '';
+    [['dag', 'Dag'], ['rank', 'Ranking'], ['tot', 'Totalen']].forEach(function (x) {
+      var b = h('button', '', x[1]); if (view === x[0]) b.setAttribute('aria-current', 'true');
+      b.onclick = function () { view = x[0]; render(); }; t.appendChild(b);
+    });
+    var v = $('view'); v.textContent = '';
+    if (view === 'rank') renderRank(v); else if (view === 'tot') renderTot(v); else renderDay(v);
+  }
+
+  function opts(host, list, current, onPick) {
+    var o = h('div', 'opts');
+    list.forEach(function (x) {
+      var b = h('button', '', x[1]); if (current === x[0]) b.setAttribute('aria-current', 'true');
+      b.onclick = function () { onPick(x[0]); }; o.appendChild(b);
+    });
+    host.appendChild(o);
+  }
+
+  // --- dag
+  function renderDay(v) {
+    var dates = Object.keys(days).sort().reverse();
+    if (dates.length) opts(v, dates.map(function (d) { return [d, fmt(d)]; }), cur, function (d) { cur = d; render(); });
+    var day = cur && days[cur];
+    if (!day) { v.appendChild(h('p', 'empty', 'Nog geen routelijst. Neem een foto van pagina 1, daarna van de volgende pagina’s.')); return; }
+
+    var tt = dayTotals(day), done = day.stops.filter(function (s) { return s.done; }).length;
+    var sum = h('p', 'sum');
+    sum.appendChild(h('b', '', day.stops.length + ' adressen'));
+    sum.appendChild(document.createTextNode(' · ' + tt.p + ' pakjes · ' + tt.a + ' aangetekend' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + ' · ' + done + ' klaar'));
+    v.appendChild(sum);
+
+    var tools = h('div', 'bar'); tools.style.fontSize = '14px';
+    var be = h('button', 'link', edit ? 'Klaar met bewerken' : 'Bewerk');
+    be.onclick = function () { edit = !edit; document.body.classList.toggle('edit', edit); render(); };
+    var bw = h('button', 'link', 'Dag wissen');
+    bw.onclick = function () { if (bw.dataset.sure) removeDay(day.date); else { bw.dataset.sure = 1; bw.textContent = 'Zeker? Tik nogmaals'; } };
+    tools.appendChild(be); tools.appendChild(bw); v.appendChild(tools);
+
+    var inp = h('input'); inp.type = 'search'; inp.placeholder = 'Zoek straat'; inp.value = q;
+    var list = h('div');
+    inp.oninput = function () { q = inp.value; renderList(day, list); };
+    v.appendChild(inp); v.appendChild(list);
+    renderList(day, list);
+  }
+
+  function renderList(day, host) {
+    host.textContent = '';
+    var stops = day.stops.slice().sort(function (a, b) { return (a.id == null ? 1e9 : a.id) - (b.id == null ? 1e9 : b.id); });
+    var needle = q.trim().toLowerCase(), groups = [];
+    stops.forEach(function (s) {
+      if (needle && s.street.toLowerCase().indexOf(needle) === -1) return;
+      var g = groups[groups.length - 1];
+      if (g && g.street === s.street) g.items.push(s); else groups.push({ street: s.street, gem: s.gem, items: [s] });
+    });
+    if (!groups.length) { host.appendChild(h('p', 'empty', 'Niets gevonden.')); return; }
+    groups.forEach(function (g) {
+      var box = h('div', 'street'), hh = h('h2', '', g.street); if (g.gem) hh.appendChild(h('span', '', g.gem));
+      box.appendChild(hh);
+      var nums = h('div', 'nums');
+      g.items.forEach(function (s) {
+        var c = counts(s), b = h('button', 'num' + (s.done ? ' done' : ''), s.nr || '?');
+        if (c.p > 1) b.appendChild(h('small', '', '×' + c.p));
+        if (c.a) b.appendChild(h('sup', '', c.a > 1 ? 'A' + c.a : 'A'));
+        b.onclick = function () {
+          if (edit) day.stops = day.stops.filter(function (x) { return x !== s; }); else s.done = !s.done;
+          persist(day); render();
+        };
+        nums.appendChild(b);
+      });
+      box.appendChild(nums); host.appendChild(box);
+    });
+  }
+
+  // --- ranking
+  var rankLimit = 25;
+  function renderRank(v) {
+    opts(v, [['week', 'Deze week'], ['maand', 'Deze maand'], ['jaar', 'Dit jaar'], ['alles', 'Alles']], rankPeriod, function (x) { rankPeriod = x; rankLimit = 25; render(); });
+    opts(v, [['all', 'Alle items'], ['p', 'Pakjes'], ['a', 'Aangetekend']], rankKind, function (x) { rankKind = x; rankLimit = 25; render(); });
+
+    var fn = keyFn[rankPeriod], nowKey = fn(todayISO()), map = {};
+    Object.keys(days).forEach(function (d) {
+      if (fn(d) !== nowKey) return;
+      days[d].stops.forEach(function (s) {
+        var c = counts(s), n = rankKind === 'p' ? c.p : rankKind === 'a' ? c.a : c.p + c.a;
+        if (!n) return;
+        var k = (s.street + '|' + s.nr + '|' + s.gem).toLowerCase();
+        var r = map[k] || (map[k] = { street: s.street, nr: s.nr, gem: s.gem, n: 0, p: 0, a: 0, days: 0 });
+        r.n += n; r.p += c.p; r.a += c.a; r.days += 1;
+      });
+    });
+    var rows = Object.keys(map).map(function (k) { return map[k]; });
+    rows.sort(function (x, y) { return y.n - x.n || y.days - x.days || (x.street + x.nr).localeCompare(y.street + y.nr, 'nl', { numeric: true }); });
+    if (!rows.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens voor deze periode.')); return; }
+
+    var pos = 0, prev = null, prevPos = 0;
+    rows.slice(0, rankLimit).forEach(function (r, i) {
+      var ties = prev && prev.n === r.n && prev.days === r.days; pos = ties ? prevPos : i + 1; prev = r; prevPos = pos;
+      var row = h('div', 'rank'); row.appendChild(h('div', 'pos', String(pos)));
+      var mid = h('div', 'adr', r.street + ' ' + r.nr);
+      var sub = [r.gem, 'op ' + r.days + (r.days === 1 ? ' dag' : ' dagen')];
+      if (rankKind === 'all' && r.a) sub.push(r.p + ' pakjes, ' + r.a + ' aangetekend');
+      mid.appendChild(h('div', 'sub', sub.filter(Boolean).join(' · ')));
+      row.appendChild(mid); row.appendChild(h('div', 'cnt', String(r.n)));
+      v.appendChild(row);
+    });
+    if (rows.length > rankLimit) {
+      var more = h('button', 'link', 'Toon meer'); more.style.marginTop = '16px'; more.onclick = function () { rankLimit += 25; render(); };
+      v.appendChild(more);
+    }
+  }
+
+  // --- totalen
+  function renderTot(v) {
+    var dates = Object.keys(days);
+    if (!dates.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens.')); return; }
+    [['week', 'Per week', 12], ['maand', 'Per maand', 12], ['jaar', 'Per jaar', 99]].forEach(function (sec) {
+      var fn = keyFn[sec[0]], agg = {}, nowKey = fn(todayISO());
+      agg[nowKey] = { p: 0, a: 0 };
+      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = { p: 0, a: 0 }); a.p += t.p; a.a += t.a; });
+      v.appendChild(h('h3', '', sec[1].toUpperCase()));
+      var tbl = h('div', 'tbl');
+      ['', 'Pakjes', 'Aangetekend', 'Totaal'].forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
+      Object.keys(agg).sort().reverse().slice(0, sec[2]).forEach(function (k) {
+        var cls = k === nowKey ? ' cur' : '', a = agg[k];
+        tbl.appendChild(h('div', cls.trim(), label(sec[0], k)));
+        tbl.appendChild(h('div', 'r' + cls, String(a.p)));
+        tbl.appendChild(h('div', 'r' + cls, String(a.a)));
+        tbl.appendChild(h('div', 'r' + cls, String(a.p + a.a)));
+      });
+      v.appendChild(tbl);
+    });
+
+    // productcodes -> pakje of aangetekend
+    var seen = {};
+    dates.forEach(function (d) { days[d].stops.forEach(function (s) { Object.keys(s.c).forEach(function (k) { seen[k] = (seen[k] || 0) + s.c[k]; }); }); });
+    v.appendChild(h('h3', '', 'PRODUCTTYPES'));
+    Object.keys(seen).sort().forEach(function (k) {
+      var row = h('div', 'code'), l = h('div', '', k); l.appendChild(h('span', '', seen[k] + '×'));
+      var b = h('button', 'link', kindOf(k) === 'a' ? 'Aangetekend' : 'Pakje');
+      b.onclick = function () { kinds[k] = kindOf(k) === 'a' ? 'p' : 'a'; persistKinds(); render(); };
+      row.appendChild(l); row.appendChild(b); v.appendChild(row);
+    });
+    v.appendChild(h('p', 'sum', 'Tik op een type om het om te zetten. Totalen en ranking passen zich meteen aan.'));
+  }
+
+  // ---------- start ----------
+  $('snap').onclick = function () { $('fCam').value = ''; $('fCam').click(); };
+  $('pick').onclick = function () { $('fPick').value = ''; $('fPick').click(); };
+  $('fCam').onchange = function (e) { handleFile(e.target.files[0]); };
+  $('fPick').onchange = function (e) { handleFile(e.target.files[0]); };
+  render();
+
+  async function boot() {
+    if (!window.claude || !window.claude.use) { msg('Draait buiten Claude: opslaan en foto lezen niet beschikbaar.', true); return; }
+    try { sample = await window.claude.use('sample'); } catch (e) { sample = null; }
+    if (!sample) msg('Foto lezen is hier niet beschikbaar.', true);
+    try {
+      var dbm = await window.claude.use('db'), user = await window.claude.use('user');
+      var uid = user && await user.id();
+      if (!dbm || !uid) { msg('Opslag niet beschikbaar: gegevens blijven enkel in dit venster.', true); return; }
+      col = dbm.collection('data/users/' + uid);
+      var timer = setTimeout(function () { msg('Opgeslagen gegevens zijn nog niet bereikbaar…'); }, 10000);
+      col.onSnapshot(function (snap) {
+        clearTimeout(timer);
+        var next = {}, nk = {};
+        snap.docs.forEach(function (d) {
+          var x = d.data(); if (!x) return;
+          if (d.id === 'instellingen') { (x.kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; }); }
+          else if (x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops) };
+        });
+        days = next; kinds = nk;
+        if (!cur || !days[cur]) cur = latest();
+        render();
+      }, function () { clearTimeout(timer); msg('Opslag is niet bereikbaar.', true); });
+    } catch (e) { msg('Opslag niet beschikbaar.', true); }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
