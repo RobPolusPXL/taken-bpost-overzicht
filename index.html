@@ -45,12 +45,14 @@
   .chk input, .chk select, .chk-date input { font:inherit; font-size:15px; color:inherit; background:transparent; border:0; border-bottom:1px solid transparent; padding:6px 0; min-width:0; border-radius:0; }
   .chk input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk .miss { border-bottom-color:var(--acc); }
+  .chk.off input, .chk.off select { text-decoration:line-through; color:var(--mute); }
   .chk select.miss { color:var(--acc); }
   .chk-date { display:block; font-size:14px; color:var(--mute); margin-bottom:10px; }
   .chk-date input { color:var(--fg); border-bottom:1px solid var(--line); }
-  .tbl { display:grid; grid-template-columns:1fr auto auto auto; gap:0; font-variant-numeric:tabular-nums; font-size:15px; }
-  .tbl > div { padding:9px 0 9px 18px; border-bottom:1px solid var(--line); }
-  .tbl > div:nth-child(4n+1) { padding-left:0; }
+  .tbl { display:grid; grid-template-columns:1fr repeat(5, auto); gap:0; font-variant-numeric:tabular-nums; font-size:14px; }
+  .tbl > div { padding:9px 0 9px 10px; border-bottom:1px solid var(--line); }
+  .tbl > div:nth-child(6n+1) { padding-left:0; }
+  .tbl .h { font-size:11.5px; }
   .tbl .r { text-align:right; }
   .tbl .h { color:var(--mute); font-size:12.5px; padding-bottom:6px; }
   .tbl .cur { font-weight:600; }
@@ -106,18 +108,24 @@ import * as be from './backend.js';
   function normCode(s) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s || '?'; }
 
   // soort per productcode: eigen keuze, anders een gok op basis van de code
+  // vaste regels: IZ… = aangetekend, COD = betaalpakje, …Sign = te tekenen, rest (P2/P3) = pakje; Afwezig/Postpunt/Buslichting = negeren
+  var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A']];
+  function isIgnored(code) { return /afwezig|postpunt|buslichting/i.test(code || ''); }
   function kindOf(code) {
-    if (kinds[code]) return kinds[code];
-    return /sign|aangetek|regist|^R\d?$/i.test(code) ? 'a' : 'p';
+    code = String(code || '').trim();
+    if (/^IZ/i.test(code)) return 'a';
+    if (/\bCOD\b/i.test(code)) return 'c';
+    if (/sign/i.test(code)) return 's';
+    return 'p';
   }
   function counts(s) {
-    var p = 0, a = 0;
-    Object.keys(s.c).forEach(function (k) { if (kindOf(k) === 'a') a += s.c[k]; else p += s.c[k]; });
-    return { p: p, a: a };
+    var o = { p: 0, s: 0, c: 0, a: 0 };
+    Object.keys(s.c).forEach(function (k) { if (!isIgnored(k)) o[kindOf(k)] += s.c[k]; });
+    o.all = o.p + o.s + o.c + o.a; return o;
   }
   function dayTotals(day) {
-    var t = { p: 0, a: 0 };
-    day.stops.forEach(function (s) { var c = counts(s); t.p += c.p; t.a += c.a; });
+    var t = { p: 0, s: 0, c: 0, a: 0, all: 0 };
+    day.stops.forEach(function (st) { var c = counts(st); ['p', 's', 'c', 'a', 'all'].forEach(function (k) { t[k] += c[k]; }); });
     return t;
   }
 
@@ -135,8 +143,8 @@ import * as be from './backend.js';
     alles: function () { return 'alles'; }
   };
   function label(period, key) {
-    if (period === 'week') return 'Week ' + parseInt(key.split('-W')[1], 10) + ' · ' + key.slice(0, 4);
-    if (period === 'maand') { var p = key.split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' }); }
+    if (period === 'week') return 'Week ' + parseInt(key.split('-W')[1], 10);
+    if (period === 'maand') { var p = key.split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('nl-BE', { month: 'short', year: 'numeric' }); }
     return key;
   }
 
@@ -189,7 +197,7 @@ import * as be from './backend.js';
 
   var PROMPT = [
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
-    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de tekst uit de kolom Product, bv. "P2", "P3" of "IZ Sign").',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P2 COD", "IZ Sign"). Staat in de kolom Voorkeur/Afzender "Afwezig", "Postpunt" of "Buslichting", zet dat woord dan achteraan in product (bv. "P2 Postpunt").',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
     'Antwoord enkel met JSON in exact dit formaat:',
@@ -204,7 +212,7 @@ import * as be from './backend.js';
     var m = String(text || '').match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
-    var rows = (res.rows || []).filter(function (r) { return r && r.street; }).map(function (r) {
+    var rows = (res.rows || []).filter(function (r) { return r && r.street && !isIgnored(r.product); }).map(function (r) {
       return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
     });
     return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
@@ -247,28 +255,31 @@ import * as be from './backend.js';
     var dl = h('label', 'chk-date', 'Datum ');
     var di = h('input'); di.type = 'date'; di.value = r.date || cur || todayISO(); di.onchange = function () { r.date = di.value; };
     dl.appendChild(di); v.appendChild(dl);
-    var codes = { 'P2': 1, 'P3': 1, 'IZ Sign': 1 };
+    var codes = { 'P2': 1, 'P3': 1, 'P2 Sign': 1, 'P2 COD': 1, 'IZ Sign': 1 };
     Object.keys(kinds).forEach(function (k) { codes[k] = 1; });
     r.rows.forEach(function (x) { if (x.product) codes[x.product] = 1; });
     r.rows.forEach(function (x, i) {
-      var row = h('div', 'chk');
+      var row = h('div', 'chk' + (x.off ? ' off' : ''));
       var st = h('input'); st.value = x.street ? title(x.street) : ''; st.placeholder = 'Straat'; st.className = 'st' + (x.street ? '' : ' miss');
       st.oninput = function () { x.street = st.value; st.classList.toggle('miss', !st.value.trim()); };
       var nr = h('input'); nr.value = x.nr || ''; nr.placeholder = 'Nr'; nr.className = 'nr' + (x.nr ? '' : ' miss'); nr.inputMode = 'text';
       nr.oninput = function () { x.nr = nr.value; nr.classList.toggle('miss', !nr.value.trim()); };
       var sel = h('select'); sel.className = x.product ? '' : 'miss';
       var o0 = h('option', '', 'Type?'); o0.value = ''; sel.appendChild(o0);
-      Object.keys(codes).sort().forEach(function (c) { var o = h('option', '', c + (kindOf(c) === 'a' ? ' (A)' : '')); o.value = c; if (x.product === c) o.selected = true; sel.appendChild(o); });
+      Object.keys(codes).sort().forEach(function (c) { var tag = CATS.filter(function (k) { return k[0] === kindOf(c); })[0][2]; var o = h('option', '', c + (tag ? ' (' + tag + ')' : '')); o.value = c; if (x.product === c) o.selected = true; sel.appendChild(o); });
       sel.onchange = function () { x.product = sel.value || null; sel.className = x.product ? '' : 'miss'; };
-      var del = h('button', 'link', '×'); del.title = 'Rij weglaten';
-      del.onclick = function () { r.rows.splice(i, 1); render(); };
+      var del = h('button', 'link', x.off ? '↺' : '×'); del.title = x.off ? 'Terugzetten' : 'Weglaten';
+      del.onclick = function () { x.off = !x.off; render(); };
       row.appendChild(st); row.appendChild(nr); row.appendChild(sel); row.appendChild(del);
       v.appendChild(row);
     });
+    var add = h('button', 'link', '+ Rij toevoegen'); add.style.margin = '14px 0 0'; add.style.fontSize = '14px';
+    add.onclick = function () { r.rows.push({ id: null, street: '', nr: '', gemeente: '', product: null, page: Math.max(0, r.pages - 1) }); if (!r.pages) r.pages = 1; render(); };
+    v.appendChild(add);
     var bar = h('div', 'bar'); bar.style.marginTop = '20px';
     var ok = h('button', 'link primary', 'Opslaan');
     ok.onclick = function () {
-      var rows = r.rows.filter(function (x) { return x.street && x.street.trim() && x.nr && String(x.nr).trim(); });
+      var rows = r.rows.filter(function (x) { return !x.off && x.street && x.street.trim() && x.nr && String(x.nr).trim(); });
       if (!rows.length) { msg('Geen volledige rijen om op te slaan.', true); return; }
       try {
         var out = [], date = r.date || cur || todayISO();
@@ -278,7 +289,7 @@ import * as be from './backend.js';
           out.push(addRows({ date: date, declared_items: r.declared, rows: pr.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?' }; }) }));
         }
         var dup = out.filter(function (t) { return /stond er al in/.test(t); }).length;
-        var skipped = r.rows.length - rows.length;
+        var skipped = r.rows.filter(function (x) { return !x.off; }).length - rows.length;
         review = null;
         msg(rows.length + ' rijen opgeslagen.' + (dup ? ' ' + dup + ' pagina(’s) stonden er al in.' : '') + (skipped ? ' ' + skipped + ' onvolledige rij(en) weggelaten.' : ''));
       } catch (e) { msg(e.message, true); }
@@ -348,7 +359,8 @@ import * as be from './backend.js';
     var tt = dayTotals(day), done = day.stops.filter(function (s) { return s.done; }).length;
     var sum = h('p', 'sum');
     sum.appendChild(h('b', '', day.stops.length + ' adressen'));
-    sum.appendChild(document.createTextNode(' · ' + tt.p + ' pakjes · ' + tt.a + ' aangetekend' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + ' · ' + done + ' klaar'));
+    var parts = CATS.filter(function (k) { return tt[k[0]]; }).map(function (k) { return tt[k[0]] + ' ' + k[1].toLowerCase(); });
+    sum.appendChild(document.createTextNode(' · ' + tt.all + ' items' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + (parts.length ? ' · ' + parts.join(', ') : '') + ' · ' + done + ' klaar'));
     v.appendChild(sum);
 
     var tools = h('div', 'bar'); tools.style.fontSize = '14px';
@@ -384,10 +396,18 @@ import * as be from './backend.js';
       g.items.forEach(function (s) {
         var c = counts(s), b = h('button', 'num' + (s.done ? ' done' : ''), s.nr || '?');
         if (c.p > 1) b.appendChild(h('small', '', '×' + c.p));
-        if (c.a) b.appendChild(h('sup', '', c.a > 1 ? 'A' + c.a : 'A'));
+        CATS.forEach(function (k) { if (k[2] && c[k[0]]) b.appendChild(h('sup', '', c[k[0]] > 1 ? k[2] + c[k[0]] : k[2])); });
         b.onclick = function () {
-          if (edit) day.stops = day.stops.filter(function (x) { return x !== s; }); else s.done = !s.done;
-          persist(day); render();
+          if (edit) {
+            var idx = day.stops.indexOf(s); day.stops.splice(idx, 1);
+            persist(day); render();
+            msg(s.street + ' ' + s.nr + ' verwijderd. ');
+            var u = h('button', 'link', 'Ongedaan maken');
+            u.onclick = function () { day.stops.splice(idx, 0, s); persist(day); msg(''); render(); };
+            $('msg').appendChild(u);
+            return;
+          }
+          s.done = !s.done; persist(day); render();
         };
         nums.appendChild(b);
       });
@@ -399,17 +419,17 @@ import * as be from './backend.js';
   var rankLimit = 25;
   function renderRank(v) {
     opts(v, [['week', 'Deze week'], ['maand', 'Deze maand'], ['jaar', 'Dit jaar'], ['alles', 'Alles']], rankPeriod, function (x) { rankPeriod = x; rankLimit = 25; render(); });
-    opts(v, [['all', 'Alle items'], ['p', 'Pakjes'], ['a', 'Aangetekend']], rankKind, function (x) { rankKind = x; rankLimit = 25; render(); });
+    opts(v, [['all', 'Alle']].concat(CATS.map(function (k) { return [k[0], k[1]]; })), rankKind, function (x) { rankKind = x; rankLimit = 25; render(); });
 
     var fn = keyFn[rankPeriod], nowKey = fn(todayISO()), map = {};
     Object.keys(days).forEach(function (d) {
       if (fn(d) !== nowKey) return;
       days[d].stops.forEach(function (s) {
-        var c = counts(s), n = rankKind === 'p' ? c.p : rankKind === 'a' ? c.a : c.p + c.a;
+        var c = counts(s), n = c[rankKind];
         if (!n) return;
         var k = (s.street + '|' + s.nr + '|' + s.gem).toLowerCase();
-        var r = map[k] || (map[k] = { street: s.street, nr: s.nr, gem: s.gem, n: 0, p: 0, a: 0, days: 0 });
-        r.n += n; r.p += c.p; r.a += c.a; r.days += 1;
+        var r = map[k] || (map[k] = { street: s.street, nr: s.nr, gem: s.gem, n: 0, p: 0, s: 0, c: 0, a: 0, days: 0 });
+        r.n += n; r.p += c.p; r.s += c.s; r.c += c.c; r.a += c.a; r.days += 1;
       });
     });
     var rows = Object.keys(map).map(function (k) { return map[k]; });
@@ -422,7 +442,7 @@ import * as be from './backend.js';
       var row = h('div', 'rank'); row.appendChild(h('div', 'pos', String(pos)));
       var mid = h('div', 'adr', r.street + ' ' + r.nr);
       var sub = [r.gem, 'op ' + r.days + (r.days === 1 ? ' dag' : ' dagen')];
-      if (rankKind === 'all' && r.a) sub.push(r.p + ' pakjes, ' + r.a + ' aangetekend');
+      if (rankKind === 'all' && r.p !== r.n) sub.push(CATS.filter(function (k) { return r[k[0]]; }).map(function (k) { return r[k[0]] + ' ' + k[1].toLowerCase(); }).join(', '));
       mid.appendChild(h('div', 'sub', sub.filter(Boolean).join(' · ')));
       row.appendChild(mid); row.appendChild(h('div', 'cnt', String(r.n)));
       v.appendChild(row);
@@ -439,32 +459,21 @@ import * as be from './backend.js';
     if (!dates.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens.')); return; }
     [['week', 'Per week', 12], ['maand', 'Per maand', 12], ['jaar', 'Per jaar', 99]].forEach(function (sec) {
       var fn = keyFn[sec[0]], agg = {}, nowKey = fn(todayISO());
-      agg[nowKey] = { p: 0, a: 0 };
-      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = { p: 0, a: 0 }); a.p += t.p; a.a += t.a; });
+      var z = function () { return { p: 0, s: 0, c: 0, a: 0, all: 0 }; };
+      agg[nowKey] = z();
+      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'all'].forEach(function (q) { a[q] += t[q]; }); });
       v.appendChild(h('h3', '', sec[1].toUpperCase()));
       var tbl = h('div', 'tbl');
-      ['', 'Pakjes', 'Aangetekend', 'Totaal'].forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
+      [''].concat(['Pakje', 'Tekenen', 'Betaal', 'Aanget.', 'Totaal']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
       Object.keys(agg).sort().reverse().slice(0, sec[2]).forEach(function (k) {
         var cls = k === nowKey ? ' cur' : '', a = agg[k];
         tbl.appendChild(h('div', cls.trim(), label(sec[0], k)));
-        tbl.appendChild(h('div', 'r' + cls, String(a.p)));
-        tbl.appendChild(h('div', 'r' + cls, String(a.a)));
-        tbl.appendChild(h('div', 'r' + cls, String(a.p + a.a)));
+        ['p', 's', 'c', 'a', 'all'].forEach(function (q) { tbl.appendChild(h('div', 'r' + cls, String(a[q]))); });
       });
       v.appendChild(tbl);
     });
 
-    // productcodes -> pakje of aangetekend
-    var seen = {};
-    dates.forEach(function (d) { days[d].stops.forEach(function (s) { Object.keys(s.c).forEach(function (k) { seen[k] = (seen[k] || 0) + s.c[k]; }); }); });
-    v.appendChild(h('h3', '', 'PRODUCTTYPES'));
-    Object.keys(seen).sort().forEach(function (k) {
-      var row = h('div', 'code'), l = h('div', '', k); l.appendChild(h('span', '', seen[k] + '×'));
-      var b = h('button', 'link', kindOf(k) === 'a' ? 'Aangetekend' : 'Pakje');
-      b.onclick = function () { kinds[k] = kindOf(k) === 'a' ? 'p' : 'a'; persistKinds(); render(); };
-      row.appendChild(l); row.appendChild(b); v.appendChild(row);
-    });
-    v.appendChild(h('p', 'sum', 'Tik op een type om het om te zetten. Totalen en ranking passen zich meteen aan.'));
+    var leg = h('p', 'sum', 'IZ… = aangetekend · COD = betaalpakje · …Sign = te tekenen · P2/P3 = pakje. Afwezig, Postpunt en Buslichting worden niet meegeteld.'); leg.style.marginTop = '24px'; v.appendChild(leg);
   }
 
   // ---------- start ----------
