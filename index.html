@@ -113,7 +113,8 @@ import * as be from './backend.js';
   // soort per productcode: eigen keuze, anders een gok op basis van de code
   // vaste regels: IZ… = aangetekend, COD = betaalpakje, …Sign = te tekenen, rest (P2/P3) = pakje; Afwezig/Postpunt/Buslichting = negeren
   var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A']];
-  function isIgnored(code) { return /afwezig|postpunt|buslichting/i.test(code || ''); }
+  // PUGO-rij op de lijst is enkel de plek; het aantal geef je zelf in
+  function isIgnored(code) { return /afwezig|postpunt|buslichting|^\s*pugo\s*$/i.test(code || ''); }
   function kindOf(code) {
     code = String(code || '').trim();
     if (/^IZ/i.test(code)) return 'a';
@@ -128,7 +129,7 @@ import * as be from './backend.js';
   }
   // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
   function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
-  function isPugo(r) { return isPugoAddr(r.street, r.nr) || /^\s*PUGO\s*$/i.test(r.product || ''); }
+  function isPugo(r) { return isPugoAddr(r.street, r.nr); }
   function pugoOf(day) { return (day.pugo || 0) + (day.pugoAuto || 0); }
   function dayTotals(day) {
     var t = { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 };
