@@ -41,6 +41,13 @@
   .empty { color:var(--mute); margin-top:36px; }
   .foot { margin-top:34px; font-size:12.5px; color:var(--mute); }
   .hidden { display:none; }
+  .chk { display:grid; grid-template-columns:1fr 64px 92px 24px; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .chk input, .chk select, .chk-date input { font:inherit; font-size:15px; color:inherit; background:transparent; border:0; border-bottom:1px solid transparent; padding:6px 0; min-width:0; border-radius:0; }
+  .chk input:focus { outline:none; border-bottom-color:var(--fg); }
+  .chk .miss { border-bottom-color:var(--acc); }
+  .chk select.miss { color:var(--acc); }
+  .chk-date { display:block; font-size:14px; color:var(--mute); margin-bottom:10px; }
+  .chk-date input { color:var(--fg); border-bottom:1px solid var(--line); }
   .tbl { display:grid; grid-template-columns:1fr auto auto auto; gap:0; font-variant-numeric:tabular-nums; font-size:15px; }
   .tbl > div { padding:9px 0 9px 18px; border-bottom:1px solid var(--line); }
   .tbl > div:nth-child(4n+1) { padding-left:0; }
@@ -75,11 +82,12 @@
   <div id="view"></div>
   </div>
 
-  <p class="foot">Alleen straat, huisnummer, gemeente en producttype worden bewaard. Geen namen, geen barcodes, geen foto.</p>
+  <p class="foot">De foto wordt enkel op dit toestel gelezen en nergens naartoe gestuurd. Alleen straat, huisnummer, gemeente en producttype worden bewaard.</p>
 </main>
 
 <script type="module">
 import * as be from './backend.js';
+import { readRoutelijst } from './ocr.js';
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
@@ -136,7 +144,7 @@ import * as be from './backend.js';
   // ---------- opslag ----------
   function packStops(stops) {
     return stops.map(function (s) {
-      return { id: s.id, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return [k, s.c[k]]; }) };
+      return { id: s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return [k, s.c[k]]; }) };
     });
   }
   function unpackStops(arr) {
@@ -144,7 +152,7 @@ import * as be from './backend.js';
       var c = {};
       if (Array.isArray(s.c)) s.c.forEach(function (x) { c[x[0]] = x[1]; });
       else c['?'] = s.n || 1;
-      return { id: s.id == null ? null : s.id, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, c: c };
+      return { id: s.id == null ? null : s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, c: c };
     });
   }
   function persist(day) {
@@ -168,45 +176,66 @@ import * as be from './backend.js';
   function latest() { var k = Object.keys(days).sort(); return k.length ? k[k.length - 1] : null; }
 
   // ---------- foto -> adressen ----------
-  function shrink(file) {
-    return new Promise(function (res, rej) {
-      var url = URL.createObjectURL(file), img = new Image();
-      img.onload = function () {
-        var max = 2200, s = Math.min(1, max / Math.max(img.width, img.height));
-        var c = document.createElement('canvas');
-        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        c.toBlob(function (b) { b ? res(b) : rej(new Error('blob')); }, 'image/jpeg', 0.88);
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
-      img.src = url;
-    });
-  }
-
-  var PROMPT = [
-    'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
-    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (de tekst uit de kolom Product, exact zoals gedrukt, bv. "P2", "P3" of "IZ Sign").',
-    'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
-    'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
-    'Antwoord enkel met JSON, zonder uitleg, in exact dit formaat:',
-    '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2"}]}',
-    'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
-  ].join('\n');
+  // ---------- foto -> adressen (lokaal) ----------
+  var review = null; // {date, declared, rows:[{id,street,nr,gemeente,product}]}
 
   async function handleFile(file) {
     if (!file) return;
     if (!online) { msg('Log eerst in.', true); return; }
-    msg('Foto lezen…'); setBusy(true);
+    setBusy(true); msg('Foto lezen…');
     try {
-      var blob = await shrink(file);
-      var text = await be.readPhoto(PROMPT, blob);
-      var m = String(text || '').match(/\{[\s\S]*\}/);
-      if (!m) throw new Error('Geen leesbaar antwoord.');
-      msg(addRows(JSON.parse(m[0])));
+      var known = {};
+      Object.keys(days).forEach(function (d) { days[d].stops.forEach(function (st) { known[st.street.toUpperCase()] = 1; }); });
+      var res = await readRoutelijst(file, Object.keys(known), function (t) { msg(t); });
+      if (!res.rows.length) throw new Error('Geen rijen herkend. Neem de foto recht van boven, met de hele tabel in beeld.');
+      review = { date: res.date, declared: res.declared, rows: res.rows };
+      msg(''); view = 'check'; render();
     } catch (e) {
       msg((e && e.message) ? e.message : 'Uitlezen is niet gelukt.', true);
     } finally { setBusy(false); }
+  }
+
+  function renderCheck(v) {
+    var r = review;
+    var top = h('p', 'sum');
+    top.appendChild(h('b', '', r.rows.length + ' rijen gelezen'));
+    top.appendChild(document.createTextNode(' · controleer en verbeter waar nodig. Rood = ontbreekt.'));
+    v.appendChild(top);
+    var dl = h('label', 'chk-date', 'Datum ');
+    var di = h('input'); di.type = 'date'; di.value = r.date || cur || todayISO(); di.onchange = function () { r.date = di.value; };
+    dl.appendChild(di); v.appendChild(dl);
+    var codes = { 'P2': 1, 'P3': 1, 'IZ Sign': 1 };
+    Object.keys(kinds).forEach(function (k) { codes[k] = 1; });
+    r.rows.forEach(function (x) { if (x.product) codes[x.product] = 1; });
+    r.rows.forEach(function (x, i) {
+      var row = h('div', 'chk');
+      var st = h('input'); st.value = x.street ? title(x.street) : ''; st.placeholder = 'Straat'; st.className = 'st' + (x.street ? '' : ' miss');
+      st.oninput = function () { x.street = st.value; st.classList.toggle('miss', !st.value.trim()); };
+      var nr = h('input'); nr.value = x.nr || ''; nr.placeholder = 'Nr'; nr.className = 'nr' + (x.nr ? '' : ' miss'); nr.inputMode = 'text';
+      nr.oninput = function () { x.nr = nr.value; nr.classList.toggle('miss', !nr.value.trim()); };
+      var sel = h('select'); sel.className = x.product ? '' : 'miss';
+      var o0 = h('option', '', 'Type?'); o0.value = ''; sel.appendChild(o0);
+      Object.keys(codes).sort().forEach(function (c) { var o = h('option', '', c + (kindOf(c) === 'a' ? ' (A)' : '')); o.value = c; if (x.product === c) o.selected = true; sel.appendChild(o); });
+      sel.onchange = function () { x.product = sel.value || null; sel.className = x.product ? '' : 'miss'; };
+      var del = h('button', 'link', '×'); del.title = 'Rij weglaten';
+      del.onclick = function () { r.rows.splice(i, 1); render(); };
+      row.appendChild(st); row.appendChild(nr); row.appendChild(sel); row.appendChild(del);
+      v.appendChild(row);
+    });
+    var bar = h('div', 'bar'); bar.style.marginTop = '20px';
+    var ok = h('button', 'link primary', 'Opslaan');
+    ok.onclick = function () {
+      var rows = r.rows.filter(function (x) { return x.street && x.street.trim() && x.nr && String(x.nr).trim(); });
+      if (!rows.length) { msg('Geen volledige rijen om op te slaan.', true); return; }
+      try {
+        var out = addRows({ date: r.date, declared_items: r.declared, rows: rows.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?' }; }) });
+        var skipped = r.rows.length - rows.length;
+        review = null; msg(out + (skipped ? ' ' + skipped + ' onvolledige rij(en) weggelaten.' : ''));
+      } catch (e) { msg(e.message, true); }
+    };
+    var cancel = h('button', 'link', 'Annuleren');
+    cancel.onclick = function () { review = null; view = 'dag'; msg(''); render(); };
+    bar.appendChild(ok); bar.appendChild(cancel); v.appendChild(bar);
   }
 
   function addRows(res) {
@@ -218,13 +247,15 @@ import * as be from './backend.js';
     if (day.sigs.indexOf(sig) !== -1) { cur = date; view = 'dag'; render(); return 'Deze pagina stond er al in.'; }
     day.sigs.push(sig);
     if (typeof res.declared_items === 'number') day.declared = res.declared_items;
-    rows.forEach(function (r) {
+    var page = day.sigs.length;
+    rows.forEach(function (r, ri) {
+      var seq = page * 1000 + ri;
       var street = title(r.street), nr = normNr(r.nr), gem = r.gemeente ? title(r.gemeente) : '', code = normCode(r.product);
       var id = typeof r.id === 'number' ? r.id : null;
       var key = (street + '|' + nr).toLowerCase();
       var s = day.stops.find(function (x) { return (x.street + '|' + x.nr).toLowerCase() === key; });
       if (s) { s.c[code] = (s.c[code] || 0) + 1; if (id != null && (s.id == null || id < s.id)) s.id = id; }
-      else { var c = {}; c[code] = 1; day.stops.push({ id: id, street: street, nr: nr, gem: gem, c: c, done: false }); }
+      else { var c = {}; c[code] = 1; day.stops.push({ id: id, seq: seq, street: street, nr: nr, gem: gem, c: c, done: false }); }
     });
     days[date] = day; cur = date; view = 'dag';
     persist(day); render();
@@ -240,6 +271,9 @@ import * as be from './backend.js';
       b.onclick = function () { view = x[0]; render(); }; t.appendChild(b);
     });
     var v = $('view'); v.textContent = '';
+    $('tabs').classList.toggle('hidden', view === 'check');
+    if (view === 'check' && review) { renderCheck(v); return; }
+    if (view === 'check') view = 'dag';
     if (view === 'rank') renderRank(v); else if (view === 'tot') renderTot(v); else renderDay(v);
   }
 
@@ -281,7 +315,9 @@ import * as be from './backend.js';
 
   function renderList(day, host) {
     host.textContent = '';
-    var stops = day.stops.slice().sort(function (a, b) { return (a.id == null ? 1e9 : a.id) - (b.id == null ? 1e9 : b.id); });
+    // volgorde van de lijst zelf; oudere gegevens zonder volgnummer op ID
+    var ord = function (s) { return s.seq != null ? s.seq : (s.id == null ? 1e9 : s.id); };
+    var stops = day.stops.slice().sort(function (a, b) { return ord(a) - ord(b); });
     var needle = q.trim().toLowerCase(), groups = [];
     stops.forEach(function (s) {
       if (needle && s.street.toLowerCase().indexOf(needle) === -1) return;

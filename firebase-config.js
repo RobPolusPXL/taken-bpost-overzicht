@@ -1,16 +1,11 @@
 // Vul dit in met de config van je Firebase-webapp
 // (Firebase console > Projectinstellingen > Jouw apps > SDK-instellingen en configuratie).
 export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyBuYom2s5t4k-XoOSodwGDz051R4ctk6ss",
+  authDomain: "bpost-taken-overzicht.firebaseapp.com",
+  projectId: "bpost-taken-overzicht",
+  storageBucket: "bpost-taken-overzicht.firebasestorage.app",
+  messagingSenderId: "924271540212",
+  appId: "1:924271540212:web:2ff2d8d8d31462d3c02ba1"
 };
 
-// reCAPTCHA Enterprise site key voor App Check (vereist door Firebase AI Logic).
-export const recaptchaSiteKey = "";
-
-// Gemini-model om de routelijst uit te lezen.
-export const geminiModel = "gemini-3.5-flash-lite";
