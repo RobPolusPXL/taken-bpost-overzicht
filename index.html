@@ -47,11 +47,14 @@
   .chk .miss { border-bottom-color:var(--acc); }
   .chk.off input, .chk.off select { text-decoration:line-through; color:var(--mute); }
   .chk select.miss { color:var(--acc); }
+  .pugo { display:flex; align-items:baseline; gap:10px; font-size:14px; color:var(--mute); margin:0 0 14px; }
+  .pugo input { width:70px; font:inherit; font-size:15px; color:var(--fg); background:transparent; border:0; border-bottom:1px solid var(--line); padding:4px 0; border-radius:0; }
+  .pugo input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk-date { display:block; font-size:14px; color:var(--mute); margin-bottom:10px; }
   .chk-date input { color:var(--fg); border-bottom:1px solid var(--line); }
-  .tbl { display:grid; grid-template-columns:1fr repeat(5, auto); gap:0; font-variant-numeric:tabular-nums; font-size:14px; }
+  .tbl { display:grid; grid-template-columns:1fr repeat(6, auto); gap:0; font-variant-numeric:tabular-nums; font-size:14px; }
   .tbl > div { padding:9px 0 9px 10px; border-bottom:1px solid var(--line); }
-  .tbl > div:nth-child(6n+1) { padding-left:0; }
+  .tbl > div:nth-child(7n+1) { padding-left:0; }
   .tbl .h { font-size:11.5px; }
   .tbl .r { text-align:right; }
   .tbl .h { color:var(--mute); font-size:12.5px; padding-bottom:6px; }
@@ -123,9 +126,13 @@ import * as be from './backend.js';
     Object.keys(s.c).forEach(function (k) { if (!isIgnored(k)) o[kindOf(k)] += s.c[k]; });
     o.all = o.p + o.s + o.c + o.a; return o;
   }
+  // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
+  function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
+  function pugoOf(day) { return (day.pugo || 0) + (day.pugoAuto || 0); }
   function dayTotals(day) {
-    var t = { p: 0, s: 0, c: 0, a: 0, all: 0 };
+    var t = { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 };
     day.stops.forEach(function (st) { var c = counts(st); ['p', 's', 'c', 'a', 'all'].forEach(function (k) { t[k] += c[k]; }); });
+    t.u = pugoOf(day); t.all += t.u;
     return t;
   }
 
@@ -164,7 +171,7 @@ import * as be from './backend.js';
   }
   function persist(day) {
     if (!online) return;
-    var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops) };
+    var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops), pugo: day.pugo || 0, pugoAuto: day.pugoAuto || 0 };
     saving = saving.then(function () { return be.saveDay(body); })
       .catch(function (e) { console.error(e); msg('Opslaan is niet gelukt (' + ((e && (e.code || e.message)) || e) + ').', true); });
   }
@@ -305,12 +312,14 @@ import * as be from './backend.js';
     var rows = (res.rows || []).filter(function (r) { return r && r.street; });
     if (!rows.length) throw new Error('Geen rijen gevonden op de foto.');
     var date = /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : (cur || todayISO());
-    var day = days[date] || { date: date, declared: null, sigs: [], stops: [] };
+    var day = days[date] || { date: date, declared: null, sigs: [], stops: [], pugo: 0, pugoAuto: 0 };
     var sig = rows.map(function (r) { return r.id + ':' + normNr(r.nr); }).join(',');
     if (day.sigs.indexOf(sig) !== -1) { cur = date; view = 'dag'; render(); return 'Deze pagina stond er al in.'; }
     day.sigs.push(sig);
     if (typeof res.declared_items === 'number') day.declared = res.declared_items;
-    var page = day.sigs.length;
+    var page = day.sigs.length, toPugo = 0;
+    rows = rows.filter(function (r) { if (isPugoAddr(r.street, r.nr)) { toPugo++; return false; } return true; });
+    day.pugoAuto = (day.pugoAuto || 0) + toPugo;
     rows.forEach(function (r, ri) {
       var seq = page * 1000 + ri;
       var street = title(r.street), nr = normNr(r.nr), gem = r.gemeente ? title(r.gemeente) : '', code = normCode(r.product);
@@ -322,7 +331,7 @@ import * as be from './backend.js';
     });
     days[date] = day; cur = date; view = 'dag';
     persist(day); render();
-    return rows.length + ' rijen toegevoegd.';
+    return rows.length + ' rijen toegevoegd.' + (toPugo ? ' ' + toPugo + ' naar PUGO.' : '');
   }
   function setBusy(b) { $('snap').disabled = b; $('pick').disabled = b; }
 
@@ -354,14 +363,19 @@ import * as be from './backend.js';
     var dates = Object.keys(days).sort().reverse();
     if (dates.length) opts(v, dates.map(function (d) { return [d, fmt(d)]; }), cur, function (d) { cur = d; render(); });
     var day = cur && days[cur];
-    if (!day) { v.appendChild(h('p', 'empty', 'Nog geen routelijst. Neem een foto van pagina 1, daarna van de volgende pagina’s.')); return; }
+    if (!day) {
+      v.appendChild(h('p', 'empty', 'Nog geen routelijst. Neem een foto van pagina 1, daarna van de volgende pagina’s.'));
+      pugoField(v, null); return;
+    }
 
     var tt = dayTotals(day), done = day.stops.filter(function (s) { return s.done; }).length;
     var sum = h('p', 'sum');
     sum.appendChild(h('b', '', day.stops.length + ' adressen'));
     var parts = CATS.filter(function (k) { return tt[k[0]]; }).map(function (k) { return tt[k[0]] + ' ' + k[1].toLowerCase(); });
+    if (tt.u) parts.push(tt.u + ' PUGO');
     sum.appendChild(document.createTextNode(' · ' + tt.all + ' items' + (day.declared ? ' (lijst: ' + day.declared + ')' : '') + (parts.length ? ' · ' + parts.join(', ') : '') + ' · ' + done + ' klaar'));
     v.appendChild(sum);
+    pugoField(v, day);
 
     var tools = h('div', 'bar'); tools.style.fontSize = '14px';
     var be = h('button', 'link', edit ? 'Klaar met bewerken' : 'Bewerk');
@@ -375,6 +389,20 @@ import * as be from './backend.js';
     inp.oninput = function () { q = inp.value; renderList(day, list); };
     v.appendChild(inp); v.appendChild(list);
     renderList(day, list);
+  }
+
+  function pugoField(v, day) {
+    var row = h('label', 'pugo', 'PUGO ');
+    var inp = h('input'); inp.type = 'number'; inp.min = '0'; inp.inputMode = 'numeric'; inp.value = day && day.pugo ? day.pugo : ''; inp.placeholder = '0';
+    row.appendChild(inp);
+    if (day && day.pugoAuto) row.appendChild(h('span', '', '+ ' + day.pugoAuto + ' van Koolmijnlaan 236'));
+    if (!day) row.appendChild(h('span', '', 'voor ' + fmt(todayISO())));
+    inp.onchange = function () {
+      var n = Math.max(0, parseInt(inp.value, 10) || 0);
+      var d = day || days[todayISO()] || { date: todayISO(), declared: null, sigs: [], stops: [], pugo: 0, pugoAuto: 0 };
+      d.pugo = n; days[d.date] = d; cur = d.date; persist(d); render();
+    };
+    v.appendChild(row);
   }
 
   function renderList(day, host) {
@@ -459,21 +487,21 @@ import * as be from './backend.js';
     if (!dates.length) { v.appendChild(h('p', 'empty', 'Nog geen gegevens.')); return; }
     [['week', 'Per week', 12], ['maand', 'Per maand', 12], ['jaar', 'Per jaar', 99]].forEach(function (sec) {
       var fn = keyFn[sec[0]], agg = {}, nowKey = fn(todayISO());
-      var z = function () { return { p: 0, s: 0, c: 0, a: 0, all: 0 }; };
+      var z = function () { return { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 }; };
       agg[nowKey] = z();
-      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'all'].forEach(function (q) { a[q] += t[q]; }); });
+      dates.forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
       v.appendChild(h('h3', '', sec[1].toUpperCase()));
       var tbl = h('div', 'tbl');
-      [''].concat(['Pakje', 'Tekenen', 'Betaal', 'Aanget.', 'Totaal']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
+      [''].concat(['Pakje', 'Teken', 'Betaal', 'Aang.', 'PUGO', 'Tot.']).forEach(function (x, i) { tbl.appendChild(h('div', 'h' + (i ? ' r' : ''), x)); });
       Object.keys(agg).sort().reverse().slice(0, sec[2]).forEach(function (k) {
         var cls = k === nowKey ? ' cur' : '', a = agg[k];
         tbl.appendChild(h('div', cls.trim(), label(sec[0], k)));
-        ['p', 's', 'c', 'a', 'all'].forEach(function (q) { tbl.appendChild(h('div', 'r' + cls, String(a[q]))); });
+        ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { tbl.appendChild(h('div', 'r' + cls, String(a[q]))); });
       });
       v.appendChild(tbl);
     });
 
-    var leg = h('p', 'sum', 'IZ… = aangetekend · COD = betaalpakje · …Sign = te tekenen · P2/P3 = pakje. Afwezig, Postpunt en Buslichting worden niet meegeteld.'); leg.style.marginTop = '24px'; v.appendChild(leg);
+    var leg = h('p', 'sum', 'IZ… = aangetekend · COD = betaalpakje · …Sign = te tekenen · P2/P3 = pakje. Afwezig, Postpunt en Buslichting worden niet meegeteld. Koolmijnlaan 236 telt als PUGO.'); leg.style.marginTop = '24px'; v.appendChild(leg);
   }
 
   // ---------- start ----------
@@ -508,7 +536,7 @@ import * as be from './backend.js';
       unsub = be.subscribe(function (data) {
         clearTimeout(timer); if ($('msg').textContent.indexOf('bereikbaar') !== -1) msg('');
         var next = {}, nk = {};
-        (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops) }; });
+        (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops), pugo: x.pugo || 0, pugoAuto: x.pugoAuto || 0 }; });
         ((data.instellingen || {}).kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; });
         days = next; kinds = nk;
         if (!cur || !days[cur]) cur = latest();
