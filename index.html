@@ -55,6 +55,10 @@
   input[type=search]:focus { border-color:var(--fg); }
   .street { padding:12px 0 10px; border-bottom:1px solid var(--line); }
   .street:last-child { border-bottom:0; }
+  .street.complete h2 { color:var(--mute); }
+  .street.dragging { background:var(--blue-soft); border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,.12); position:relative; z-index:2; }
+  .handle { display:inline-block; touch-action:none; cursor:grab; color:var(--mute); padding:6px 12px 6px 2px; margin:-6px 4px -6px 0; font-weight:700; letter-spacing:-2px; user-select:none; }
+  .ok-tag { color:var(--good) !important; font-weight:600 !important; }
   .street h2 { font-size:15px; font-weight:600; margin:0 0 8px; }
   .street h2 span { font-weight:400; color:var(--mute); font-size:13px; margin-left:6px; }
   .nums { display:flex; flex-wrap:wrap; gap:8px; }
@@ -129,6 +133,7 @@ import * as be from './backend.js';
   var days = {};              // date -> {date, declared, sigs, stops:[{id,street,nr,gem,c:{code:n},done}]}
   var kinds = {};             // productcode -> 'p' | 'a' (eigen keuze)
   var cur = null, q = '', edit = false;
+  var streetOrder = [];   // eigen volgorde van straten (sleepbaar), bewaard in instellingen
   var order = 'route'; try { order = localStorage.getItem('order') || 'route'; } catch (e) {}
   var view = 'dag', rankPeriod = 'week', rankKind = 'all';
   var online = false, saving = Promise.resolve();
@@ -215,7 +220,7 @@ import * as be from './backend.js';
   }
   function persistKinds() {
     if (!online) return;
-    var body = { kinds: Object.keys(kinds).map(function (k) { return { code: k, kind: kinds[k] }; }) };
+    var body = { kinds: Object.keys(kinds).map(function (k) { return { code: k, kind: kinds[k] }; }), streetOrder: streetOrder.slice() };
     saving = saving.then(function () { return be.saveSettings(body); })
       .catch(function () { msg('Opslaan is niet gelukt.', true); });
   }
@@ -468,7 +473,7 @@ import * as be from './backend.js';
     bw.onclick = function () { if (bw.dataset.sure) removeDay(day.date); else { bw.dataset.sure = 1; bw.textContent = 'Zeker? Tik nogmaals'; } };
     tools.appendChild(bed); tools.appendChild(bw); card.appendChild(tools);
     var srt = h('div', 'opts'); srt.style.margin = '0 0 10px';
-    [['route', 'Route'], ['az', 'A–Z']].forEach(function (o) {
+    [['route', 'Route'], ['az', 'A–Z'], ['eigen', 'Eigen volgorde']].forEach(function (o) {
       var b = h('button', '', o[1]); if (order === o[0]) b.setAttribute('aria-current', 'true');
       b.onclick = function () { order = o[0]; try { localStorage.setItem('order', order); } catch (e) {} render(); };
       srt.appendChild(b);
@@ -503,6 +508,38 @@ import * as be from './backend.js';
     return t;
   }
 
+  // straten slepen (muis en touch) via de greep; bij loslaten volgorde bewaren
+  var dragging = false;
+  function startDrag(e, box, host) {
+    e.preventDefault();
+    dragging = true; box.classList.add('dragging');
+    var h0 = box.getBoundingClientRect().height;
+    function move(ev) {
+      var y = ev.clientY;
+      var boxes = Array.prototype.slice.call(host.querySelectorAll('.street:not(.complete)'));
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i]; if (b === box) continue;
+        var r = b.getBoundingClientRect();
+        if (y > r.top && y < r.bottom) {
+          if (y < r.top + r.height / 2) host.insertBefore(box, b); else host.insertBefore(box, b.nextSibling);
+          break;
+        }
+      }
+      // automatisch scrollen bij de rand
+      if (y < 70) window.scrollBy(0, -12); else if (y > window.innerHeight - 70) window.scrollBy(0, 12);
+    }
+    function up() {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      box.classList.remove('dragging');
+      var shown = Array.prototype.slice.call(host.querySelectorAll('.street:not(.complete)')).map(function (b) { return b.dataset.street; });
+      var rest = streetOrder.filter(function (st) { return shown.indexOf(st) < 0; });
+      streetOrder = shown.concat(rest);
+      dragging = false;
+      persistKinds(); render();
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
+
   function renderList(day, host) {
     host.textContent = '';
     // volgorde van de lijst zelf; oudere gegevens zonder volgnummer op ID
@@ -511,17 +548,30 @@ import * as be from './backend.js';
     var needle = q.trim().toLowerCase(), groups = [];
     stops.forEach(function (s) {
       if (needle && s.street.toLowerCase().indexOf(needle) === -1) return;
-      var g = order === 'az' ? groups.filter(function (x) { return x.street === s.street; })[0] : groups[groups.length - 1];
+      var g = order !== 'route' ? groups.filter(function (x) { return x.street === s.street; })[0] : groups[groups.length - 1];
       if (g && g.street === s.street) g.items.push(s); else groups.push({ street: s.street, gem: s.gem, items: [s] });
     });
+    var cmp = function (a, b) { return String(a).localeCompare(String(b), 'nl', { numeric: true, sensitivity: 'base' }); };
     if (order === 'az') {
-      var cmp = function (a, b) { return String(a).localeCompare(String(b), 'nl', { numeric: true, sensitivity: 'base' }); };
       groups.sort(function (a, b) { return cmp(a.street, b.street); });
       groups.forEach(function (g) { g.items.sort(function (a, b) { return cmp(a.nr, b.nr); }); });
     }
+    if (order === 'eigen') {
+      // straten in de eigen volgorde; nieuwe straten achteraan in routevolgorde
+      var pos = function (st) { var i = streetOrder.indexOf(st); return i < 0 ? 1e6 : i; };
+      groups = groups.map(function (g, i) { return { g: g, i: i }; }).sort(function (a, b) { return pos(a.g.street) - pos(b.g.street) || a.i - b.i; }).map(function (x) { return x.g; });
+    }
+    // afgewerkte straten zakken naar onder (in elke volgorde), onderling in dezelfde volgorde
+    groups.forEach(function (g) { g.complete = g.items.every(function (s) { return s.done; }); });
+    groups = groups.filter(function (g) { return !g.complete; }).concat(groups.filter(function (g) { return g.complete; }));
     if (!groups.length) { host.appendChild(h('p', 'empty', 'Niets gevonden.')); return; }
+    var canDrag = order === 'eigen' && !needle && !edit;
+    if (order === 'eigen' && needle) host.appendChild(h('p', 'sum', 'Slepen kan niet tijdens zoeken.'));
     groups.forEach(function (g) {
-      var box = h('div', 'street'), hh = h('h2', '', g.street); if (g.gem) hh.appendChild(h('span', '', g.gem));
+      var box = h('div', 'street' + (g.complete ? ' complete' : '')); box.dataset.street = g.street;
+      var hh = h('h2', '', g.street); if (g.gem) hh.appendChild(h('span', '', g.gem));
+      if (g.complete) hh.appendChild(h('span', 'ok-tag', '✓ klaar'));
+      if (canDrag && !g.complete) { var hd = h('span', 'handle', '⋮⋮'); hd.title = 'Sleep om te verplaatsen'; hd.addEventListener('pointerdown', function (e) { startDrag(e, box, host); }); hh.insertBefore(hd, hh.firstChild); }
       box.appendChild(hh);
       var nums = h('div', 'nums');
       g.items.forEach(function (s) {
@@ -695,6 +745,7 @@ import * as be from './backend.js';
         (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops), pugo: x.pugo || 0, pugoAuto: x.pugoAuto || 0, later: x.later || [] }; });
         ((data.instellingen || {}).kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; });
         days = next; kinds = nk;
+        var so = (data.instellingen || {}).streetOrder; if (Array.isArray(so) && !dragging) streetOrder = so.filter(function (x) { return typeof x === 'string'; });
         if (!cur || !days[cur]) cur = latest();
         render();
       }, function (e) { clearTimeout(timer); msg('Opslag is niet bereikbaar' + (e && e.code ? ' (' + e.code + ')' : '') + '.', true); });
