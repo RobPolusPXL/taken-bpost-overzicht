@@ -147,7 +147,8 @@ import * as be from './backend.js';
   // vaste regels: IZ… = aangetekend, COD = betaalpakje, …Sign = te tekenen, rest (P2/P3) = pakje; Afwezig/Postpunt/Buslichting = negeren
   var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A']];
   // PUGO-rij op de lijst is enkel de plek; het aantal geef je zelf in
-  function isIgnored(code) { return /afwezig|postpunt|buslichting|^\s*pugo\s*$/i.test(code || ''); }
+  function isIgnored(code) { return /afwezig|postpunt|buslichting/i.test(code || ''); }
+  function isPugoRow(code) { return /^\s*pugo\s*$/i.test(code || ''); }
   function kindOf(code) {
     code = String(code || '').trim();
     if (/^IZ/i.test(code)) return 'a';
@@ -157,13 +158,14 @@ import * as be from './backend.js';
   }
   function counts(s) {
     var o = { p: 0, s: 0, c: 0, a: 0 };
+    if (s.pugo) { o.all = 0; return o; }   // PUGO-punt: staat als adres in de lijst, aantallen zitten in PUGO
     Object.keys(s.c).forEach(function (k) { if (!isIgnored(k)) o[kindOf(k)] += s.c[k]; });
     o.p += o.s + o.c;          // pakjes = alle pakjes; te tekenen en betaal zijn een deel daarvan
     o.all = o.p + o.a; return o;
   }
   // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
   function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
-  function isPugo(r) { return isPugoAddr(r.street, r.nr); }
+  function isPugo(r) { return isPugoAddr(r.street, r.nr) || isPugoRow(r.product); }
   function pugoOf(day) { return (day.pugo || 0) + (day.pugoAuto || 0); }
   function dayTotals(day) {
     var t = { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 };
@@ -194,7 +196,7 @@ import * as be from './backend.js';
   // ---------- opslag ----------
   function packStops(stops) {
     return stops.map(function (s) {
-      return { id: s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, c: Object.keys(s.c).map(function (k) { return { code: k, n: s.c[k] }; }) };
+      return { id: s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem, done: !!s.done, pugo: !!s.pugo, c: Object.keys(s.c).map(function (k) { return { code: k, n: s.c[k] }; }) };
     });
   }
   function unpackStops(arr) {
@@ -202,7 +204,7 @@ import * as be from './backend.js';
       var c = {};
       if (Array.isArray(s.c)) s.c.forEach(function (x) { if (Array.isArray(x)) c[x[0]] = x[1]; else if (x && x.code) c[x.code] = x.n || 1; });
       else c['?'] = s.n || 1;
-      return { id: s.id == null ? null : s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, c: c };
+      return { id: s.id == null ? null : s.id, seq: s.seq == null ? null : s.seq, street: s.street, nr: s.nr, gem: s.gem || '', done: !!s.done, pugo: !!s.pugo, c: c };
     });
   }
   function persist(day) {
@@ -367,17 +369,22 @@ import * as be from './backend.js';
       day.later.push({ street: title(r.street), nr: normNr(r.nr), gem: r.gemeente ? title(r.gemeente) : '', product: normCode(r.product) });
       return false;
     });
-    rows = rows.filter(function (r) { if (isPugo(r)) { toPugo++; return false; } return true; });
-    day.pugoAuto = (day.pugoAuto || 0) + toPugo;
     rows.forEach(function (r, ri) {
       var seq = page * 1000 + ri;
       var street = title(r.street), nr = normNr(r.nr), gem = r.gemeente ? title(r.gemeente) : '', code = normCode(r.product);
       var id = typeof r.id === 'number' ? r.id : null;
       var key = (street + '|' + nr).toLowerCase();
       var s = day.stops.find(function (x) { return (x.street + '|' + x.nr).toLowerCase() === key; });
+      if (isPugo(r)) {
+        // PUGO-punt als adres in de lijst; pakjes daar tellen bij PUGO, de PUGO-rij zelf telt niet
+        if (!isPugoRow(r.product)) toPugo++;
+        if (s) s.pugo = true; else day.stops.push({ id: id, seq: seq, street: street, nr: nr, gem: gem, c: {}, done: false, pugo: true });
+        return;
+      }
       if (s) { s.c[code] = (s.c[code] || 0) + 1; if (id != null && (s.id == null || id < s.id)) s.id = id; }
       else { var c = {}; c[code] = 1; day.stops.push({ id: id, seq: seq, street: street, nr: nr, gem: gem, c: c, done: false }); }
     });
+    day.pugoAuto = (day.pugoAuto || 0) + toPugo;
     days[date] = day; cur = date; view = 'dag';
     persist(day); render();
     return rows.length + ' rijen toegevoegd.' + (toPugo ? ' ' + toPugo + ' naar PUGO.' : '');
@@ -520,6 +527,7 @@ import * as be from './backend.js';
       g.items.forEach(function (s) {
         var c = counts(s), b = h('button', 'num' + (s.done ? ' done' : ''), s.nr || '?');
         if (c.p > 1) b.appendChild(h('small', '', '×' + c.p));
+        if (s.pugo) b.appendChild(h('sup', '', 'PUGO'));
         CATS.forEach(function (k) { if (k[2] && c[k[0]]) b.appendChild(h('sup', '', c[k[0]] > 1 ? k[2] + c[k[0]] : k[2])); });
         b.onclick = function () {
           if (edit) {
