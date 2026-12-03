@@ -74,6 +74,9 @@
   .chk input, .chk select, .chk-date input { font:inherit; font-size:15px; color:inherit; background:transparent; border:0; border-bottom:1px solid transparent; padding:6px 0; min-width:0; border-radius:0; }
   .chk input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk .miss { border-bottom-color:var(--acc); }
+  .later-tag { grid-column:1 / -1; text-align:left; font-size:12.5px; color:var(--blue); padding:0 0 4px; }
+  .later-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); font-size:15px; }
+  .later-row:last-child { border-bottom:0; }
   .chk.off input, .chk.off select { text-decoration:line-through; color:var(--mute); }
   .chk select.miss { color:var(--acc); }
   .chk-date { display:block; font-size:14px; color:var(--mute); margin-bottom:10px; }
@@ -204,7 +207,7 @@ import * as be from './backend.js';
   }
   function persist(day) {
     if (!online) return;
-    var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops), pugo: day.pugo || 0, pugoAuto: day.pugoAuto || 0 };
+    var body = { date: day.date, declared: day.declared, sigs: day.sigs.slice(), stops: packStops(day.stops), pugo: day.pugo || 0, pugoAuto: day.pugoAuto || 0, later: (day.later || []).map(function (l) { return { street: l.street, nr: l.nr, gem: l.gem || '', product: l.product || '' }; }) };
     saving = saving.then(function () { return be.saveDay(body); })
       .catch(function (e) { console.error(e); msg('Opslaan is niet gelukt (' + ((e && (e.code || e.message)) || e) + ').', true); });
   }
@@ -239,9 +242,10 @@ import * as be from './backend.js';
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
     'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
+    'De lijst kan een sectie "Zendingen niet uit te reiken vandaag (uit te reiken de volgende werkdag)" hebben (vaak met "D+1" in Voorkeur/Afzender). Geef rijen uit die sectie "later":true, alle andere rijen "later":false.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
     'Antwoord enkel met JSON in exact dit formaat:',
-    '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2"}]}',
+    '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2","later":false}]}',
     'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
   ].join('\n');
 
@@ -254,7 +258,7 @@ import * as be from './backend.js';
     var res = JSON.parse(m[0]);
     // lege productcel (geen zending) en Afwezig/Postpunt/Buslichting overslaan; null = onleesbaar, blijft staan ter controle
     var rows = (res.rows || []).filter(function (r) { return r && r.street && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
-      return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null };
+      return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
     });
     return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
   }
@@ -312,6 +316,11 @@ import * as be from './backend.js';
       var del = h('button', 'link', x.off ? '↺' : '×'); del.title = x.off ? 'Terugzetten' : 'Weglaten';
       del.onclick = function () { x.off = !x.off; render(); };
       row.appendChild(st); row.appendChild(nr); row.appendChild(sel); row.appendChild(del);
+      if (x.later) {
+        var lt = h('button', 'later-tag', 'D+1 · morgen uit te reiken (tik om naar vandaag te zetten)');
+        lt.onclick = function () { x.later = false; render(); };
+        row.appendChild(lt);
+      }
       v.appendChild(row);
     });
     var add = h('button', 'link', '+ Rij toevoegen'); add.style.margin = '14px 0 0'; add.style.fontSize = '14px';
@@ -327,7 +336,7 @@ import * as be from './backend.js';
         for (var pg = 0; pg < r.pages; pg++) {
           var pr = rows.filter(function (x) { return x.page === pg; });
           if (!pr.length) continue;
-          out.push(addRows({ date: date, declared_items: r.declared, rows: pr.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?' }; }) }));
+          out.push(addRows({ date: date, declared_items: r.declared, rows: pr.map(function (x) { return { id: x.id, street: x.street, nr: x.nr, gemeente: x.gemeente, product: x.product || '?', later: !!x.later }; }) }));
         }
         var dup = out.filter(function (t) { return /stond er al in/.test(t); }).length;
         var skipped = r.rows.filter(function (x) { return !x.off; }).length - rows.length;
@@ -352,6 +361,12 @@ import * as be from './backend.js';
     day.sigs.push(sig);
     if (typeof res.declared_items === 'number') day.declared = res.declared_items;
     var page = day.sigs.length, toPugo = 0;
+    day.later = day.later || [];
+    rows = rows.filter(function (r) {
+      if (!r.later) return true;
+      day.later.push({ street: title(r.street), nr: normNr(r.nr), gem: r.gemeente ? title(r.gemeente) : '', product: normCode(r.product) });
+      return false;
+    });
     rows = rows.filter(function (r) { if (isPugo(r)) { toPugo++; return false; } return true; });
     day.pugoAuto = (day.pugoAuto || 0) + toPugo;
     rows.forEach(function (r, ri) {
@@ -413,12 +428,25 @@ import * as be from './backend.js';
     var tot = tile('Totaal', tt.all, '', 'total');
     var ts = tot.querySelector('.s');
     if (day.declared) {
-      var diff = tt.all - day.declared;
-      ts.appendChild(document.createTextNode('lijst ' + day.declared + ' · '));
+      var nLater = (day.later || []).length, diff = tt.all + nLater - day.declared;
+      ts.appendChild(document.createTextNode('lijst ' + day.declared + (nLater ? ' (incl. ' + nLater + ' D+1)' : '') + ' · '));
       ts.appendChild(h('span', diff === 0 ? 'ok' : 'warn', diff === 0 ? '✓ klopt' : '⚠ ' + (diff > 0 ? '+' : '') + diff));
     } else ts.textContent = 'geen totaal van de lijst';
     tiles.appendChild(tot);
     v.appendChild(tiles);
+
+    // zendingen voor de volgende werkdag
+    if ((day.later || []).length) {
+      var lc = h('div', 'card'); lc.appendChild(h('h3', '', 'Morgen uit te reiken (D+1)'));
+      day.later.forEach(function (l, li) {
+        var r = h('div', 'later-row');
+        r.appendChild(h('span', '', l.street + ' ' + l.nr + (l.product ? ' · ' + l.product : '')));
+        var x = h('button', 'link', 'wis'); x.style.color = 'var(--mute)';
+        x.onclick = function () { day.later.splice(li, 1); persist(day); render(); };
+        r.appendChild(x); lc.appendChild(r);
+      });
+      v.appendChild(lc);
+    }
 
     // voortgang + adressen
     var card = h('div', 'card');
@@ -656,7 +684,7 @@ import * as be from './backend.js';
       unsub = be.subscribe(function (data) {
         clearTimeout(timer); if ($('msg').textContent.indexOf('bereikbaar') !== -1) msg('');
         var next = {}, nk = {};
-        (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops), pugo: x.pugo || 0, pugoAuto: x.pugoAuto || 0 }; });
+        (data.dagen || []).forEach(function (x) { if (x && x.date) next[x.date] = { date: x.date, declared: x.declared || null, sigs: x.sigs || [], stops: unpackStops(x.stops), pugo: x.pugo || 0, pugoAuto: x.pugoAuto || 0, later: x.later || [] }; });
         ((data.instellingen || {}).kinds || []).forEach(function (k) { if (k && k.code) nk[k.code] = k.kind === 'a' ? 'a' : 'p'; });
         days = next; kinds = nk;
         if (!cur || !days[cur]) cur = latest();
