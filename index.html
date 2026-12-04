@@ -19,6 +19,9 @@
   button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
   .top { display:flex; justify-content:space-between; align-items:center; margin:4px 2px 14px; }
   h1 { font-size:20px; font-weight:700; margin:0; letter-spacing:-.01em; }
+  .topr { display:flex; gap:12px; align-items:center; }
+  .wake { font-size:13px; padding:6px 11px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--mute); }
+  .wake[aria-pressed="true"] { background:#fff4cc; border-color:var(--warn); color:var(--fg); font-weight:600; }
   #acct { display:flex; gap:12px; align-items:center; font-size:13px; color:var(--mute); }
   .link { text-decoration:underline; text-underline-offset:3px; }
   .link:disabled, .btn:disabled { opacity:.5; cursor:default; }
@@ -108,7 +111,7 @@
 </head>
 <body>
 <main>
-  <div class="top"><h1>Pakketadressen</h1><div id="acct"></div></div>
+  <div class="top"><h1>Pakketadressen</h1><div class="topr"><button id="wake" class="wake hidden" aria-pressed="false">Scherm aan</button><div id="acct"></div></div></div>
   <p class="msg" id="msg"></p>
 
   <div id="app" class="hidden">
@@ -755,6 +758,26 @@ import * as be from './backend.js';
 })();
 </script>
 <script>
+// Scherm aan houden (Screen Wake Lock); keuze onthouden, opnieuw aanvragen als je terugkomt in de app
+(function () {
+  var btn = document.getElementById('wake'), lock = null, want = false;
+  if (!('wakeLock' in navigator)) return;
+  btn.classList.remove('hidden');
+  try { want = localStorage.getItem('wake') === '1'; } catch (e) {}
+  function show() { btn.setAttribute('aria-pressed', lock ? 'true' : 'false'); btn.textContent = lock ? '☀ Scherm blijft aan' : 'Scherm aan'; }
+  async function on() {
+    try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', function () { lock = null; show(); }); }
+    catch (e) { lock = null; }
+    show();
+  }
+  async function off() { if (lock) { try { await lock.release(); } catch (e) {} } lock = null; show(); }
+  btn.onclick = function () {
+    want = !lock; try { localStorage.setItem('wake', want ? '1' : '0'); } catch (e) {}
+    want ? on() : off();
+  };
+  document.addEventListener('visibilitychange', function () { if (want && document.visibilityState === 'visible' && !lock) on(); });
+  if (want) on(); else show();
+})();
 if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW', e); }); });
 </script>
 </body>
