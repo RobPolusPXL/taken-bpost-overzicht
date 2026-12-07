@@ -17,7 +17,7 @@ if (configured) {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   model = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), {
     model: geminiModel,
-    generationConfig: { responseMimeType: "application/json", temperature: 0 }
+    generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768 }
   });
 }
 

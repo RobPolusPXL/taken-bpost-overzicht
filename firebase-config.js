@@ -13,4 +13,4 @@ export const firebaseConfig = {
 export const recaptchaSiteKey = "6LfQrD0uAAAAAJB-yXjCamQG6H_a4u8hDK30KMG8";
 
 // Gemini-model om de routelijst uit te lezen.
-export const geminiModel = "gemini-3.5-flash-lite";
+export const geminiModel = "gemini-3.5-flash";

@@ -236,18 +236,23 @@ import * as be from './backend.js';
   // ---------- foto -> adressen (lokaal) ----------
   var review = null; // {date, declared, rows:[{id,street,nr,gemeente,product}]}
 
-  // foto verkleinen (grote gsm-foto's) tot max 2200 px, als JPEG
+  // foto rechtzetten (lijst liggend gefotografeerd = staande foto -> 90° tegen de klok in) en tot max 3000 px als JPEG
   async function shrink(file) {
     var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    var sc = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
-    var c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
-    return new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('Foto verwerken mislukt.')); }, 'image/jpeg', 0.88); });
+    var rot = bmp.height > bmp.width;
+    var w = rot ? bmp.height : bmp.width, hh = rot ? bmp.width : bmp.height;
+    var sc = Math.min(1, 3000 / Math.max(w, hh));
+    var c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(hh * sc);
+    var ctx = c.getContext('2d');
+    if (rot) { ctx.translate(0, c.height); ctx.rotate(-Math.PI / 2); ctx.drawImage(bmp, 0, 0, c.height, c.width); }
+    else ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close && bmp.close();
+    return new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('Foto verwerken mislukt.')); }, 'image/jpeg', 0.92); });
   }
 
   var PROMPT = [
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
-    'Lees ALLE rijen van de tabel uit, van boven naar onder. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder, zonder er één over te slaan. Elke rij met een ID in de eerste kolom is een rij; één rij kan meerdere tekstregels beslaan (straat en postcode/gemeente staan onder elkaar). Rijen met dezelfde ID en hetzelfde adres staan er meerdere keren in als er meerdere zendingen zijn: geef ze allemaal. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
     'De lijst kan een sectie "Zendingen niet uit te reiken vandaag (uit te reiken de volgende werkdag)" hebben (vaak met "D+1" in Voorkeur/Afzender). Geef rijen uit die sectie "later":true, alle andere rijen "later":false.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
