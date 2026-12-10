@@ -78,6 +78,7 @@
   .chk input, .chk select, .chk-date input { font:inherit; font-size:15px; color:inherit; background:transparent; border:0; border-bottom:1px solid transparent; padding:6px 0; min-width:0; border-radius:0; }
   .chk input:focus { outline:none; border-bottom-color:var(--fg); }
   .chk .miss { border-bottom-color:var(--acc); }
+  .miss-tag { color:var(--acc) !important; }
   .later-tag { grid-column:1 / -1; text-align:left; font-size:12.5px; color:var(--blue); padding:0 0 4px; }
   .later-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); font-size:15px; }
   .later-row:last-child { border-bottom:0; }
@@ -150,31 +151,32 @@ import * as be from './backend.js';
 
   // soort per productcode: eigen keuze, anders een gok op basis van de code
   // vaste regels: IZ… = aangetekend, COD = betaalpakje, …Sign = te tekenen, rest (P2/P3) = pakje; Afwezig/Postpunt/Buslichting = negeren
-  var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A']];
+  var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A'], ['r', 'Rouwbrief', 'R']];
   // PUGO-rij op de lijst is enkel de plek; het aantal geef je zelf in
   function isIgnored(code) { return /afwezig|postpunt|buslichting/i.test(code || ''); }
   function isPugoRow(code) { return /^\s*pugo\s*$/i.test(code || ''); }
   function kindOf(code) {
     code = String(code || '').trim();
+    if (/rouw/i.test(code)) return 'r';
     if (/^IZ/i.test(code)) return 'a';
     if (/\bCOD\b/i.test(code)) return 'c';
     if (/sign/i.test(code)) return 's';
     return 'p';
   }
   function counts(s) {
-    var o = { p: 0, s: 0, c: 0, a: 0 };
+    var o = { p: 0, s: 0, c: 0, a: 0, r: 0 };
     if (s.pugo) { o.all = 0; return o; }   // PUGO-punt: staat als adres in de lijst, aantallen zitten in PUGO
     Object.keys(s.c).forEach(function (k) { if (!isIgnored(k)) o[kindOf(k)] += s.c[k]; });
     o.p += o.s + o.c;          // pakjes = alle pakjes; te tekenen en betaal zijn een deel daarvan
-    o.all = o.p + o.a; return o;
+    o.all = o.p + o.a + o.r; return o;
   }
   // PUGO: los aantal per dag (zelf ingegeven) + alles op het afhaalpunt Koolmijnlaan 236
   function isPugoAddr(street, nr) { return /koolmijn/i.test(street || '') && normNr(nr) === '236'; }
   function isPugo(r) { return isPugoAddr(r.street, r.nr) || isPugoRow(r.product); }
   function pugoOf(day) { return (day.pugo || 0) + (day.pugoAuto || 0); }
   function dayTotals(day) {
-    var t = { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 };
-    day.stops.forEach(function (st) { var c = counts(st); ['p', 's', 'c', 'a', 'all'].forEach(function (k) { t[k] += c[k]; }); });
+    var t = { p: 0, s: 0, c: 0, a: 0, r: 0, u: 0, all: 0 };
+    day.stops.forEach(function (st) { var c = counts(st); ['p', 's', 'c', 'a', 'r', 'all'].forEach(function (k) { t[k] += c[k]; }); });
     t.u = pugoOf(day); t.all += t.u;
     return t;
   }
@@ -252,13 +254,13 @@ import * as be from './backend.js';
 
   var PROMPT = [
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
-    'Lees ALLE rijen van de tabel uit, van boven naar onder, zonder er één over te slaan. Elke rij met een ID in de eerste kolom is een rij; één rij kan meerdere tekstregels beslaan (straat en postcode/gemeente staan onder elkaar). Rijen met dezelfde ID en hetzelfde adres staan er meerdere keren in als er meerdere zendingen zijn: geef ze allemaal. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
+    'Lees ALLE rijen van de tabel uit, van boven naar onder, zonder er één over te slaan. Elke rij met een ID in de eerste kolom is een rij; één rij kan meerdere tekstregels beslaan (straat en postcode/gemeente staan onder elkaar). Rijen met dezelfde ID en hetzelfde adres staan er meerdere keren in als er meerdere zendingen zijn: geef ze allemaal. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "rouwbrief", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
     'De lijst kan een sectie "Zendingen niet uit te reiken vandaag (uit te reiken de volgende werkdag)" hebben (vaak met "D+1" in Voorkeur/Afzender). Geef rijen uit die sectie "later":true, alle andere rijen "later":false.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
     'Antwoord enkel met JSON in exact dit formaat:',
     '{"date":"YYYY-MM-DD"|null,"declared_items":123|null,"rows":[{"id":5,"street":"Noordwijkstraat","nr":"11/2","gemeente":"Beringen","product":"P2","later":false}]}',
-    'Is een waarde onleesbaar, zet dan null in plaats van te raden. Sla rijen over die geen straat hebben.'
+    'Is een waarde onleesbaar of leeg (ook een lege straat of een leeg huisnummer), zet dan null in plaats van te raden. Sla zo\'n rij NIET over als ze een ID of een product heeft.'
   ].join('\n');
 
   // één foto = één pagina; meerdere pagina's komen samen in hetzelfde controlescherm
@@ -269,10 +271,28 @@ import * as be from './backend.js';
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
     // lege productcel (geen zending) en Afwezig/Postpunt/Buslichting overslaan; null = onleesbaar, blijft staan ter controle
-    var rows = (res.rows || []).filter(function (r) { return r && r.street && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
-      return { id: typeof r.id === 'number' ? r.id : null, street: String(r.street), nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
+    var rows = (res.rows || []).filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
+      return { id: typeof r.id === 'number' ? r.id : null, street: r.street ? String(r.street) : '', nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
     });
     return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
+  }
+
+  // ID's op de routelijst blijven per adres gelijk; een rij zonder straat/nr krijgt het laatst bekende adres met die ID
+  function lookupId(id) {
+    var ds = Object.keys(days).sort().reverse();
+    for (var i = 0; i < ds.length; i++) {
+      var hit = days[ds[i]].stops.filter(function (s) { return s.id === id && !s.pugo && s.street; })[0];
+      if (hit) return { street: hit.street, nr: hit.nr, gem: hit.gem, date: ds[i] };
+    }
+    return null;
+  }
+  function fillFromId(x) {
+    if ((x.street && x.nr) || x.id == null) return;
+    var hit = lookupId(x.id); if (!hit) return;
+    if (!x.street) x.street = hit.street;
+    if (!x.nr) x.nr = hit.nr;
+    if (!x.gemeente) x.gemeente = hit.gem;
+    x.guess = 'ID ' + x.id + ' was ' + hit.street + ' ' + hit.nr + ' op ' + fmt(hit.date);
   }
 
   async function handleFiles(files) {
@@ -288,7 +308,7 @@ import * as be from './backend.js';
         var p = await readOne(files[i]);
         if (!p.rows.length) { failed++; continue; }
         var page = r.pages++;
-        p.rows.forEach(function (x) { x.page = page; r.rows.push(x); });
+        p.rows.forEach(function (x) { x.page = page; fillFromId(x); r.rows.push(x); });
         if (!r.date && p.date) r.date = p.date;
         if (r.declared == null && p.declared != null) r.declared = p.declared;
       } catch (e) {
@@ -328,6 +348,8 @@ import * as be from './backend.js';
       var del = h('button', 'link', x.off ? '↺' : '×'); del.title = x.off ? 'Terugzetten' : 'Weglaten';
       del.onclick = function () { x.off = !x.off; render(); };
       row.appendChild(st); row.appendChild(nr); row.appendChild(sel); row.appendChild(del);
+      if (x.guess) row.appendChild(h('div', 'later-tag', 'Adres aangevuld: ' + x.guess + ' — controleer'));
+      if (!x.street && x.id != null) row.appendChild(h('div', 'later-tag miss-tag', 'Geen adres op de lijst (ID ' + x.id + ') en niet eerder gezien — vul zelf in'));
       if (x.later) {
         var lt = h('button', 'later-tag', 'D+1 · morgen uit te reiken (tik om naar vandaag te zetten)');
         lt.onclick = function () { x.later = false; render(); };
@@ -444,6 +466,7 @@ import * as be from './backend.js';
     tiles.appendChild(pugoTile(day));
     var tot = tile('Totaal', tt.all, '', 'total');
     var ts = tot.querySelector('.s');
+    if (tt.r) ts.appendChild(h('div', '', 'incl. ' + tt.r + ' rouwbrief' + (tt.r > 1 ? 'ven' : '')));
     if (day.declared) {
       var nLater = (day.later || []).length, diff = tt.all + nLater - day.declared;
       ts.appendChild(document.createTextNode('lijst ' + day.declared + (nLater ? ' (incl. ' + nLater + ' D+1)' : '') + ' · '));
@@ -645,9 +668,9 @@ import * as be from './backend.js';
   // --- totalen
   function aggregate(period) {
     var fn = keyFn[period], agg = {}, nowKey = fn(todayISO());
-    var z = function () { return { p: 0, s: 0, c: 0, a: 0, u: 0, all: 0 }; };
+    var z = function () { return { p: 0, s: 0, c: 0, a: 0, r: 0, u: 0, all: 0 }; };
     agg[nowKey] = z();
-    Object.keys(days).forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
+    Object.keys(days).forEach(function (d) { var k = fn(d), t = dayTotals(days[d]), a = agg[k] || (agg[k] = z()); ['p', 's', 'c', 'a', 'r', 'u', 'all'].forEach(function (q) { a[q] += t[q]; }); });
     return { agg: agg, nowKey: nowKey };
   }
   var SVGNS = 'http://www.w3.org/2000/svg';
