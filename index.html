@@ -154,7 +154,7 @@ import * as be from './backend.js';
   var CATS = [['p', 'Pakjes', ''], ['s', 'Te tekenen', 'T'], ['c', 'Betaal', '€'], ['a', 'Aangetekend', 'A'], ['r', 'Rouwbrief', 'R']];
   // PUGO-rij op de lijst is enkel de plek; het aantal geef je zelf in
   function isIgnored(code) { return /afwezig|postpunt|buslichting/i.test(code || ''); }
-  function isPugoRow(code) { return /^\s*pugo\s*$/i.test(code || ''); }
+  function isPugoRow(code) { return /^\s*pugo\b/i.test(code || ''); }   // "PUGO", "PUGO Sign", …
   function kindOf(code) {
     code = String(code || '').trim();
     if (/rouw/i.test(code)) return 'r';
