@@ -319,6 +319,7 @@ import * as be from './backend.js';
         if (r.declared == null && p.declared != null) r.declared = p.declared;
       } catch (e) {
         failed++; console.error(e); lastErr = (e && (e.code || e.message)) || String(e);
+        try { lastErr += ' | ' + await be.appCheckStatus(); } catch (e2) {}
         if (files.length === 1) msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
       }
     }

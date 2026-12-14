@@ -2,17 +2,17 @@
 import { firebaseConfig, recaptchaSiteKey, geminiModel } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut as fbSignOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
+import { initializeAppCheck, getToken, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
 import { getAI, getGenerativeModel, GoogleAIBackend } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 export const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
-let auth, db, model, uid = null;
+let auth, db, model, appCheck, uid = null;
 
 if (configured) {
   const app = initializeApp(firebaseConfig);
-  if (recaptchaSiteKey) initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey), isTokenAutoRefreshEnabled: true });
+  if (recaptchaSiteKey) appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey), isTokenAutoRefreshEnabled: true });
   auth = getAuth(app);
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   model = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), {
@@ -49,4 +49,11 @@ async function toBase64(blob) {
 export async function readPhoto(prompt, blob) {
   const res = await model.generateContent([prompt, { inlineData: { data: await toBase64(blob), mimeType: "image/jpeg" } }]);
   return res.response.text();
+}
+
+// Diagnose: kan de app een App Check-token krijgen? (Firebase AI Logic weigert aanvragen zonder geldig token)
+export async function appCheckStatus() {
+  if (!appCheck) return "App Check niet actief";
+  try { await getToken(appCheck, false); return "App Check: token OK"; }
+  catch (e) { return "App Check-fout: " + ((e && (e.code || e.message)) || e); }
 }
