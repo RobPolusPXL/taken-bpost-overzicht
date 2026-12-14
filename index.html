@@ -118,7 +118,7 @@
     <button class="btn btn-sec" id="pick">Bestand</button>
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
-  <input type="file" id="fPick" accept="image/*" multiple class="hidden">
+  <input type="file" id="fPick" accept="image/*,.json,application/json" multiple class="hidden">
 
   <div class="tabs" id="tabs"></div>
   <div id="view"></div>
@@ -265,8 +265,9 @@ import * as be from './backend.js';
 
   // één foto = één pagina; meerdere pagina's komen samen in hetzelfde controlescherm
   async function readOne(file) {
-    var blob = await shrink(file);
-    var text = await be.readPhoto(PROMPT, blob);
+    var text;
+    if (/\.json$/i.test(file.name || '')) text = await file.text();   // kant-en-klare rijen (zelfde formaat als Gemini), zonder foto
+    else { var blob = await shrink(file); text = await be.readPhoto(PROMPT, blob); }
     var m = String(text || '').match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
