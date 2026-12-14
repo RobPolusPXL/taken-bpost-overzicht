@@ -324,6 +324,7 @@ import * as be from './backend.js';
       }
     }
     setBusy(false);
+    if (failed && lastErr) { try { alert('Uitlezen mislukt (' + failed + ' van ' + files.length + '):\n' + lastErr); } catch (e) {} }
     if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s" : '') + (lastErr ? ': ' + lastErr : '.'), true); return; }
     review = r; view = 'check'; render();
     msg(failed ? failed + ' foto(\'s) niet gelezen' + (lastErr ? ': ' + lastErr : '.') : '', !!failed);
