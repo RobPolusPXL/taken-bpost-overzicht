@@ -267,11 +267,16 @@ import * as be from './backend.js';
   async function readOne(file) {
     var blob = await shrink(file);
     var text = await be.readPhoto(PROMPT, blob);
-    var m = String(text || '').match(/\{[\s\S]*\}/);
+    var t = String(text || '').trim();
+    var m = /^\[/.test(t) ? [t] : t.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
+    if (Array.isArray(res)) res = { rows: res };
     // lege productcel (geen zending) en Afwezig/Postpunt/Buslichting overslaan; null = onleesbaar, blijft staan ter controle
-    var rows = (res.rows || []).filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
+    // tolerant: rijen onder een andere sleutel of als losse lijst, en NL/EN veldnamen
+    var list = Array.isArray(res.rows) ? res.rows : (Object.keys(res).map(function (k) { return res[k]; }).filter(Array.isArray)[0] || []);
+    list = list.map(function (r) { return r && { id: r.id != null ? r.id : r.ID, street: r.street || r.straat, nr: r.nr != null ? r.nr : r.huisnummer, gemeente: r.gemeente || r.gem, product: r.product, later: r.later }; });
+    var rows = list.filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
       return { id: typeof r.id === 'number' ? r.id : null, street: r.street ? String(r.street) : '', nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
     });
     var raw = String(text || '').replace(/\s+/g, ' ').slice(0, 300);
