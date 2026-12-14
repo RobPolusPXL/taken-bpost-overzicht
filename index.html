@@ -24,7 +24,7 @@
   .link:disabled, .btn:disabled { opacity:.5; cursor:default; }
   .bar { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
   .primary { font-weight:600; color:var(--acc); }
-  .actions { display:grid; grid-template-columns:1fr auto; gap:10px; margin-bottom:14px; }
+  .actions { display:grid; grid-template-columns:1fr auto auto; gap:10px; margin-bottom:14px; }
   .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:48px; padding:0 18px; border-radius:12px; font-weight:600; font-size:16px; }
   .btn-main { background:var(--acc); color:#fff; }
   .btn-sec { background:var(--card); border:1px solid var(--line); font-weight:500; font-size:15px; }
@@ -116,9 +116,11 @@
   <div class="actions">
     <button class="btn btn-main" id="snap">Foto nemen</button>
     <button class="btn btn-sec" id="pick">Bestand</button>
+    <button class="btn btn-sec" id="json">JSON</button>
   </div>
   <input type="file" id="fCam" accept="image/*" capture="environment" class="hidden">
   <input type="file" id="fPick" accept="image/*" multiple class="hidden">
+  <input type="file" id="fJson" accept=".json,application/json" class="hidden">
 
   <div class="tabs" id="tabs"></div>
   <div id="view"></div>
@@ -422,7 +424,7 @@ import * as be from './backend.js';
     persist(day); render();
     return rows.length + ' rijen toegevoegd.' + (toPugo ? ' ' + toPugo + ' naar PUGO.' : '');
   }
-  function setBusy(b) { $('snap').disabled = b; $('pick').disabled = b; }
+  function setBusy(b) { $('snap').disabled = b; $('pick').disabled = b; $('json').disabled = b; }
 
   // ---------- weergave ----------
   function render() {
@@ -745,6 +747,8 @@ import * as be from './backend.js';
   $('pick').onclick = function () { $('fPick').value = ''; $('fPick').click(); };
   $('fCam').onchange = function (e) { handleFiles(e.target.files); };
   $('fPick').onchange = function (e) { handleFiles(e.target.files); };
+  $('json').onclick = function () { $('fJson').value = ''; $('fJson').click(); };
+  $('fJson').onchange = function (e) { handleFiles(e.target.files); };
   render();
 
   function account(u) {
