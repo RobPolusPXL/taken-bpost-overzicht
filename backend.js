@@ -3,7 +3,7 @@ import { firebaseConfig, recaptchaSiteKey, geminiModel } from "./firebase-config
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut as fbSignOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
-import { getAI, getGenerativeModel, GoogleAIBackend } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js";
+import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 export const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
@@ -17,7 +17,25 @@ if (configured) {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   model = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), {
     model: geminiModel,
-    generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768 }
+    generationConfig: {
+      responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768,
+      responseSchema: Schema.object({
+        properties: {
+          date: Schema.string({ nullable: true }),
+          declared_items: Schema.integer({ nullable: true }),
+          rows: Schema.array({ items: Schema.object({
+            properties: {
+              id: Schema.integer({ nullable: true }),
+              street: Schema.string({ nullable: true }),
+              nr: Schema.string({ nullable: true }),
+              gemeente: Schema.string({ nullable: true }),
+              product: Schema.string({ nullable: true }),
+              later: Schema.boolean()
+            }
+          }) })
+        }
+      })
+    }
   });
 }
 

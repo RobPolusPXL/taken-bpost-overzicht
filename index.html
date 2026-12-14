@@ -255,6 +255,7 @@ import * as be from './backend.js';
   var PROMPT = [
     'Dit is een foto van een Bpost "Routelijst" (tabel met kolommen ID, Straat + Gemeente, Nr., Ontvanger naam, Barcode, Product, Voorkeur/Afzender).',
     'Lees ALLE rijen van de tabel uit, van boven naar onder, zonder er één over te slaan. Elke rij met een ID in de eerste kolom is een rij; één rij kan meerdere tekstregels beslaan (straat en postcode/gemeente staan onder elkaar). Rijen met dezelfde ID en hetzelfde adres staan er meerdere keren in als er meerdere zendingen zijn: geef ze allemaal. Neem per rij ENKEL over: ID (getal uit de eerste kolom), straat, huisnummer (kolom Nr., zoals "11/2" voor "11 / 2"), gemeente (zonder postcode) en product (exact de VOLLEDIGE tekst uit de kolom Product, bv. "P2", "P3", "P2 Sign", "P3 Sign", "P2 COD", "IZ Sign", "rouwbrief", "PUGO", "buslichting", "Afwezig Postpunt"). Is de cel Product leeg, geef dan product "" (lege tekst); is ze onleesbaar, geef null.',
+    'Negeer alles buiten de tabel van deze pagina: andere pagina\'s van de stapel die er half bij liggen (stukjes ID-kolom aan de rand), schaduwen en de tekst onder de tabel. Rijen die aan de rand van de foto afgesneden zijn, sla je over.',
     'Neem GEEN namen van ontvangers, GEEN barcodes en GEEN afzenders over. Rijen zonder ontvangernaam horen er wel bij.',
     'De lijst kan een sectie "Zendingen niet uit te reiken vandaag (uit te reiken de volgende werkdag)" hebben (vaak met "D+1" in Voorkeur/Afzender). Geef rijen uit die sectie "later":true, alle andere rijen "later":false.',
     'Lees ook de datum en "Aantal items" uit de koptabel als die zichtbaar zijn (anders null).',
@@ -301,7 +302,7 @@ import * as be from './backend.js';
     if (!online) { msg('Log eerst in.', true); return; }
     setBusy(true);
     var r = review || { date: null, declared: null, rows: [], pages: 0 };
-    var failed = 0;
+    var failed = 0, lastErr = '';
     for (var i = 0; i < files.length; i++) {
       msg('Pagina ' + (r.pages + 1) + ' lezen' + (files.length > 1 ? ' (' + (i + 1) + ' van ' + files.length + ')' : '') + '…');
       try {
@@ -312,14 +313,14 @@ import * as be from './backend.js';
         if (!r.date && p.date) r.date = p.date;
         if (r.declared == null && p.declared != null) r.declared = p.declared;
       } catch (e) {
-        failed++; console.error(e);
+        failed++; console.error(e); lastErr = (e && (e.code || e.message)) || String(e);
         if (files.length === 1) msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
       }
     }
     setBusy(false);
-    if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s." : '.'), true); return; }
+    if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s" : '') + (lastErr ? ': ' + lastErr : '.'), true); return; }
     review = r; view = 'check'; render();
-    msg(failed ? failed + ' foto(\'s) niet gelezen.' : '', !!failed);
+    msg(failed ? failed + ' foto(\'s) niet gelezen' + (lastErr ? ': ' + lastErr : '.') : '', !!failed);
   }
 
   function renderCheck(v) {
