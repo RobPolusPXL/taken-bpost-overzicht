@@ -1,6 +1,6 @@
 // Service worker: app-shell offline beschikbaar. Netwerk eerst (altijd de nieuwste versie),
 // cache als terugval. Firebase-/Gemini-aanvragen (POST, andere domeinen dan gstatic) gaan nooit via de cache.
-const CACHE = 'pakketadressen-v1';
+const CACHE = 'pakketadressen-v2';
 const SHELL = ['./', './index.html', './backend.js', './firebase-config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
