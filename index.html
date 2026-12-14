@@ -264,9 +264,7 @@ import * as be from './backend.js';
   ].join('\n');
 
   // één foto = één pagina; meerdere pagina's komen samen in hetzelfde controlescherm
-  async function readOne(file) {
-    var blob = await shrink(file);
-    var text = await be.readPhoto(PROMPT, blob);
+  function parsePage(text) {
     var t = String(text || '').trim();
     var m = /^\[/.test(t) ? [t] : t.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
@@ -281,6 +279,20 @@ import * as be from './backend.js';
     });
     var raw = String(text || '').replace(/\s+/g, ' ').slice(0, 300);
     return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows, raw: raw };
+  }
+
+  // probeert elk model in volgorde (nieuwste eerst) bij een fout of 0 rijen
+  async function readOne(file) {
+    var blob = await shrink(file), best = null, firstErr = null;
+    for (var i = 0; i < be.modelCount(); i++) {
+      try {
+        var out = parsePage(await be.readPhoto(PROMPT, blob, i));
+        if (out.rows.length) return out;
+        best = best || out;
+      } catch (e) { console.warn('Model ' + i + ' faalde', e); firstErr = firstErr || e; }
+    }
+    if (best) return best;
+    throw firstErr || new Error('Geen antwoord van Gemini.');
   }
 
   // ID's op de routelijst blijven per adres gelijk; een rij zonder straat/nr krijgt het laatst bekende adres met die ID

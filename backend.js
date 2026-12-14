@@ -1,5 +1,5 @@
 // Firebase-laag: login (Google), opslag (Firestore) en foto uitlezen (Firebase AI Logic / Gemini).
-import { firebaseConfig, recaptchaSiteKey, geminiModel } from "./firebase-config.js";
+import { firebaseConfig, recaptchaSiteKey, geminiModel, geminiFallbackModels } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut as fbSignOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { initializeAppCheck, getToken, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
@@ -8,17 +8,15 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 
 export const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
-let auth, db, model, appCheck, uid = null;
+let auth, db, models = [], appCheck, uid = null;
 
 if (configured) {
   const app = initializeApp(firebaseConfig);
   if (recaptchaSiteKey) appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey), isTokenAutoRefreshEnabled: true });
   auth = getAuth(app);
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-  model = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), {
-    model: geminiModel,
-    generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768 }
-  });
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  models = [geminiModel].concat(geminiFallbackModels || []).map((m) => getGenerativeModel(ai, { model: m, generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768 } }));
 }
 
 export function onUser(cb) {
@@ -46,8 +44,9 @@ async function toBase64(blob) {
   let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
   return btoa(s);
 }
-export async function readPhoto(prompt, blob) {
-  const res = await model.generateContent([prompt, { inlineData: { data: await toBase64(blob), mimeType: "image/jpeg" } }]);
+export function modelCount() { return models.length; }
+export async function readPhoto(prompt, blob, i = 0) {
+  const res = await models[i].generateContent([prompt, { inlineData: { data: await toBase64(blob), mimeType: "image/jpeg" } }]);
   return res.response.text();
 }
 
