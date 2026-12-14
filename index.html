@@ -274,7 +274,8 @@ import * as be from './backend.js';
     var rows = (res.rows || []).filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
       return { id: typeof r.id === 'number' ? r.id : null, street: r.street ? String(r.street) : '', nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
     });
-    return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
+    var raw = String(text || '').replace(/\s+/g, ' ').slice(0, 300);
+    return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows, raw: raw };
   }
 
   // ID's op de routelijst blijven per adres gelijk; een rij zonder straat/nr krijgt het laatst bekende adres met die ID
@@ -306,7 +307,7 @@ import * as be from './backend.js';
       msg('Pagina ' + (r.pages + 1) + ' lezen' + (files.length > 1 ? ' (' + (i + 1) + ' van ' + files.length + ')' : '') + '…');
       try {
         var p = await readOne(files[i]);
-        if (!p.rows.length) { failed++; continue; }
+        if (!p.rows.length) { failed++; lastErr = 'Gemini gaf 0 rijen terug: ' + p.raw; console.warn('Leeg antwoord', p.raw); continue; }
         var page = r.pages++;
         p.rows.forEach(function (x) { x.page = page; fillFromId(x); r.rows.push(x); });
         if (!r.date && p.date) r.date = p.date;
