@@ -264,35 +264,17 @@ import * as be from './backend.js';
   ].join('\n');
 
   // één foto = één pagina; meerdere pagina's komen samen in hetzelfde controlescherm
-  function parsePage(text) {
-    var t = String(text || '').trim();
-    var m = /^\[/.test(t) ? [t] : t.match(/\{[\s\S]*\}/);
+  async function readOne(file) {
+    var blob = await shrink(file);
+    var text = await be.readPhoto(PROMPT, blob);
+    var m = String(text || '').match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Geen leesbaar antwoord.');
     var res = JSON.parse(m[0]);
-    if (Array.isArray(res)) res = { rows: res };
     // lege productcel (geen zending) en Afwezig/Postpunt/Buslichting overslaan; null = onleesbaar, blijft staan ter controle
-    // tolerant: rijen onder een andere sleutel of als losse lijst, en NL/EN veldnamen
-    var list = Array.isArray(res.rows) ? res.rows : (Object.keys(res).map(function (k) { return res[k]; }).filter(Array.isArray)[0] || []);
-    list = list.map(function (r) { return r && { id: r.id != null ? r.id : r.ID, street: r.street || r.straat, nr: r.nr != null ? r.nr : r.huisnummer, gemeente: r.gemeente || r.gem, product: r.product, later: r.later }; });
-    var rows = list.filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
+    var rows = (res.rows || []).filter(function (r) { return r && (r.street || r.id != null) && r.product !== '' && !isIgnored(r.product); }).map(function (r) {
       return { id: typeof r.id === 'number' ? r.id : null, street: r.street ? String(r.street) : '', nr: r.nr == null ? '' : normNr(r.nr), gemeente: r.gemeente || '', product: r.product ? normCode(r.product) : null, later: r.later === true };
     });
-    var raw = String(text || '').replace(/\s+/g, ' ').slice(0, 300);
-    return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows, raw: raw };
-  }
-
-  // probeert elk model in volgorde (nieuwste eerst) bij een fout of 0 rijen
-  async function readOne(file) {
-    var blob = await shrink(file), best = null, firstErr = null;
-    for (var i = 0; i < be.modelCount(); i++) {
-      try {
-        var out = parsePage(await be.readPhoto(PROMPT, blob, i));
-        if (out.rows.length) return out;
-        best = best || out;
-      } catch (e) { console.warn('Model ' + i + ' faalde', e); firstErr = firstErr || e; }
-    }
-    if (best) return best;
-    throw firstErr || new Error('Geen antwoord van Gemini.');
+    return { date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : null, declared: typeof res.declared_items === 'number' ? res.declared_items : null, rows: rows };
   }
 
   // ID's op de routelijst blijven per adres gelijk; een rij zonder straat/nr krijgt het laatst bekende adres met die ID
@@ -319,27 +301,25 @@ import * as be from './backend.js';
     if (!online) { msg('Log eerst in.', true); return; }
     setBusy(true);
     var r = review || { date: null, declared: null, rows: [], pages: 0 };
-    var failed = 0, lastErr = '';
+    var failed = 0;
     for (var i = 0; i < files.length; i++) {
       msg('Pagina ' + (r.pages + 1) + ' lezen' + (files.length > 1 ? ' (' + (i + 1) + ' van ' + files.length + ')' : '') + '…');
       try {
         var p = await readOne(files[i]);
-        if (!p.rows.length) { failed++; lastErr = 'Gemini gaf 0 rijen terug: ' + p.raw; console.warn('Leeg antwoord', p.raw); continue; }
+        if (!p.rows.length) { failed++; continue; }
         var page = r.pages++;
         p.rows.forEach(function (x) { x.page = page; fillFromId(x); r.rows.push(x); });
         if (!r.date && p.date) r.date = p.date;
         if (r.declared == null && p.declared != null) r.declared = p.declared;
       } catch (e) {
-        failed++; console.error(e); lastErr = (e && (e.code || e.message)) || String(e);
-        try { lastErr += ' | ' + await be.appCheckStatus(); } catch (e2) {}
+        failed++; console.error(e);
         if (files.length === 1) msg('Uitlezen mislukt: ' + ((e && (e.code || e.message)) || e), true);
       }
     }
     setBusy(false);
-    if (failed && lastErr) { try { alert('Uitlezen mislukt (' + failed + ' van ' + files.length + '):\n' + lastErr); } catch (e) {} }
-    if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s" : '') + (lastErr ? ': ' + lastErr : '.'), true); return; }
+    if (!r.rows.length) { if (files.length > 1 || failed) msg('Geen rijen gevonden op de foto' + (files.length > 1 ? "'s." : '.'), true); return; }
     review = r; view = 'check'; render();
-    msg(failed ? failed + ' foto(\'s) niet gelezen' + (lastErr ? ': ' + lastErr : '.') : '', !!failed);
+    msg(failed ? failed + ' foto(\'s) niet gelezen.' : '', !!failed);
   }
 
   function renderCheck(v) {
