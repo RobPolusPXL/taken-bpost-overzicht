@@ -19,6 +19,7 @@ if (configured) {
     model: geminiModel,
     generationConfig: {
       responseMimeType: "application/json", temperature: 0, maxOutputTokens: 32768,
+      thinkingConfig: { thinkingLevel: "LOW" },
       responseSchema: Schema.object({
         properties: {
           date: Schema.string({ nullable: true }),
